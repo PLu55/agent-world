@@ -33,6 +33,22 @@ namespace AgentWorld
                     Valence = math.clamp(authoring.Valence, -1f, 1f),
                     Arousal = math.saturate(authoring.Arousal)
                 });
+                AddComponent(entity, new AgentId { Value = StableId(authoring) });
+                AddComponent(entity, new AgentRandom()); // seeded at runtime
+            }
+
+            // Derived from the object's file identity, so it survives rebakes
+            // and is independent of hierarchy order.
+            static uint StableId(AgentAuthoring authoring)
+            {
+#if UNITY_EDITOR
+                var gid = UnityEditor.GlobalObjectId.GetGlobalObjectIdSlow(authoring.gameObject);
+                return math.hash(new uint4(
+                    (uint)gid.targetObjectId, (uint)(gid.targetObjectId >> 32),
+                    (uint)gid.targetPrefabId, (uint)(gid.targetPrefabId >> 32)));
+#else
+                return 0u;
+#endif
             }
         }
     }

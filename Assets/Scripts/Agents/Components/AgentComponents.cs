@@ -1,4 +1,5 @@
 using Unity.Entities;
+using Unity.Mathematics;
 
 namespace AgentWorld
 {
@@ -18,5 +19,15 @@ namespace AgentWorld
     {
         public float Valence;    // -1..1
         public float Arousal;    // 0..1
+    }
+
+    public struct AgentId : IComponentData
+    {
+        public uint Value;       // stable across runs; used as random stream id
+    }
+
+    public struct AgentRandom : IComponentData
+    {
+        public Random Value;     // state 0 = not yet seeded
     }
 }
