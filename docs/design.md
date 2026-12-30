@@ -266,15 +266,15 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 
 ## Future developments: milestones
 
-Milestone 0 is done; six further milestones are proposed, each adding one cognitive capability on top of the last. The order and scope are a first draft, and no dates are set.
+Milestones 0 and 1 are done; five further milestones are proposed, each adding one cognitive capability on top of the last. The order and scope are a first draft, and no dates are set.
 
-**Six proposed milestones build on the finished simulation core.** The order is proposed, and no dates are set.
+**Five proposed milestones build on the finished simulation core and world.** The order is proposed, and no dates are set.
 
 | Milestone | Status | Scope | Done when |
 | --- | --- | --- | --- |
 | M0 · Simulation core | Done · PR #1 | Assemblies, fixed time step, seeded random streams, 16 EditMode tests | Merged to main |
-| M1 · World, population and headless runs | Tasks done · not merged yet | Agent spawner, resources in the world, presentation layer, headless runner with a seed argument | A seeded headless run of a spawned population repeats exactly |
-| M2 · Perception | Proposed | Agents sense nearby agents and resources through a spatial index | Perception results are tested and deterministic |
+| M1 · World, population and headless runs | Done · PRs #3–#6 | Agent spawner, resources in the world, presentation layer, headless runner with a seed argument | A seeded headless run of a spawned population repeats exactly |
+| M2 · Perception | Next | Agents sense nearby agents and resources through a spatial index | Perception results are tested and deterministic |
 | M3 · Decision-making | Proposed | Needs-based choice of actions such as eat, rest and explore, using vitals and random streams | Agents keep their vitals in range with no scripted paths |
 | M4 · Emotion and memory | Proposed | Appraisal updates valence and arousal; agents remember places and events | Tests show emotion and memory changing choices |
 | M5 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
