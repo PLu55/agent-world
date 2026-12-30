@@ -71,6 +71,29 @@ namespace AgentWorld.Tests
         }
 
         [UnityTest]
+        public IEnumerator Spawner_CreatesItsPopulationWithUniqueIds()
+        {
+            // The spawner disables itself once it has spawned.
+            using var spawners = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<AgentSpawner>()
+                .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState)
+                .Build(m_Em);
+            var spawner = spawners.GetSingleton<AgentSpawner>();
+            Assert.That(spawner.Count, Is.GreaterThan(0));
+            yield return WaitUntil(() => m_Agents.CalculateEntityCount() >= spawner.Count,
+                "the population to spawn");
+
+            var ids = new HashSet<uint>();
+            using (var agentIds = m_Agents.ToComponentDataArray<AgentId>(Allocator.Temp))
+            {
+                foreach (var id in agentIds)
+                    Assert.That(ids.Add(id.Value), $"duplicate id {id.Value}");
+            }
+            for (uint i = 0; i < spawner.Count; i++)
+                Assert.That(ids.Contains(spawner.FirstId + i), $"missing id {spawner.FirstId + i}");
+        }
+
+        [UnityTest]
         public IEnumerator Agents_AreSeededFromConfig()
         {
             yield return WaitUntil(AllAgentsSeeded, "agents to be seeded");
