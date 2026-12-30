@@ -6,7 +6,7 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, in a world with 200 food items, running on a fixed time step with seeded randomness, covered by 40 EditMode tests and 6 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, in a world with 200 food items, running on a fixed time step with seeded randomness, covered by 49 EditMode tests and 7 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
 Design goals, taken from the project’s `AGENTS.md`:
 
@@ -39,6 +39,7 @@ Unity Mathematics is used throughout, through the Entities packages.
 - `Assets/Scripts/Simulation/`: the `AgentWorld.Simulation` assembly, holding simulation-wide config and random numbers.
 - `Assets/Scripts/Environment/`: the `AgentWorld.Environment` assembly, holding the world around the agents, such as resources.
 - `Assets/Scripts/Agents/`: the `AgentWorld.Agents` assembly, split into `Authoring/`, `Components/` and `Systems/`.
+- `Assets/Scripts/Presentation/`: the `AgentWorld.Presentation` assembly, which smooths how agents are drawn.
 - `Assets/Scripts/Headless/`: the `AgentWorld.Headless` assembly, which runs a built player from the command line without rendering.
 - `Assets/Tests/EditMode/`: the `AgentWorld.Tests.EditMode` test assembly, built only in the Editor.
 - `Assets/Tests/PlayMode/`: the `AgentWorld.Tests.PlayMode` test assembly, which tests the real `MainWorld` scene.
@@ -53,30 +54,35 @@ Work happens on feature branches merged into `main` through pull requests. The s
 
 ## Architecture
 
-Code is split into four runtime assemblies and two test assemblies with one-way references: tests and the headless runner reference all the others, agents reference environment and simulation, environment references simulation, and none reference rendering.
+Code is split into five runtime assemblies and two test assemblies with one-way references. Environment references simulation, and agents reference both. Presentation and the headless runner sit on top, and no simulation assembly references them. Tests reference all the others.
 
 **Agent code depends on Simulation and Unity ECS, not on rendering.** Arrows point from an assembly to what it references.
 
 ```mermaid
 flowchart TD
-    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 40 EditMode tests<br/>Calls Step functions, runs test worlds"]
-    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>6 PlayMode tests in the real MainWorld<br/>Loading, spawning, behaviour, exact repeats"]
+    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 49 EditMode tests<br/>Calls Step functions, runs test worlds"]
+    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>7 PlayMode tests in the real MainWorld<br/>Loading, spawning, behaviour, exact repeats"]
     Agents["<b>AgentWorld.Agents</b><br/>Components: movement, vitals, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: spawning, seeding, metabolism, movement"]
     Environment["<b>AgentWorld.Environment</b><br/>Resources such as food, with authoring<br/>Systems: resource spawning"]
     Simulation["<b>AgentWorld.Simulation</b><br/>SimulationConfig and its authoring<br/>SimulationRandom: seeded streams"]
     Headless["<b>AgentWorld.Headless</b><br/>Command-line runs without rendering<br/>Exact step counts, result checksum"]
+    Presentation["<b>AgentWorld.Presentation</b><br/>Smooths drawn motion between steps<br/>Reads the simulation, never changes it"]
     ECS["<b>Unity ECS packages</b><br/>Entities and Entities.Hybrid<br/>Transforms, Mathematics<br/>Burst, Collections"]
     EditMode --> Agents
     EditMode --> Simulation
     EditMode --> Headless
     EditMode --> Environment
+    EditMode --> Presentation
     PlayMode --> Headless
+    PlayMode --> Presentation
     PlayMode --> Environment
     PlayMode --> Agents
     PlayMode --> Simulation
     Headless --> Agents
     Headless --> Environment
     Headless --> Simulation
+    Presentation --> Agents
+    Presentation --> Environment
     Agents --> Environment
     Agents --> Simulation
     Environment --> Simulation
@@ -85,7 +91,7 @@ flowchart TD
     Simulation --> ECS
 ```
 
-**From scene to simulation.** Entities Graphics renders the same `LocalTransform` that the simulation writes.
+**From scene to simulation.** The presentation layer turns simulated positions into smooth drawn ones for Entities Graphics.
 
 ```mermaid
 flowchart LR
@@ -102,7 +108,14 @@ flowchart LR
 
 ### Simulation and visualization
 
-Simulation and rendering share one world today: Entities Graphics draws each agent from the `LocalTransform` that `AgentMovementSystem` writes. Separating them, with a presentation layer that smooths motion between fixed steps, is planned for Milestone 1.
+The simulation and the drawn picture share one ECS world but use separate data. The simulation writes `LocalTransform` on fixed steps. The presentation layer reads it and writes `LocalToWorld`, which Entities Graphics draws. It never changes simulation state.
+
+- **Before each fixed step:** `MotionSnapshotSystem` stores each agent’s transform in `PreviousTransform`.
+- **Every frame:** `MotionSmoothingSystem` draws each agent between its last two steps, according to how much time has passed since the latest one. Motion then looks even at any frame rate.
+- **Cost:** agents are drawn up to one fixed step (1/60 s) behind the simulation.
+- **Without graphics:** the layer turns itself off under `-nographics`. Runs with and without graphics end with the same checksum.
+
+The layer adds `PreviousTransform` to agents at runtime, so prefabs and authoring don’t need to know about it. Resources don’t move, so they are drawn directly.
 
 ## Data model and systems
 
@@ -185,7 +198,7 @@ With the Editor open, `unity command build run --target StandaloneLinux64 --outp
 
 ## Testing and tooling
 
-All 40 EditMode tests and 6 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+All 49 EditMode tests and 7 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
 
 | Test fixture | Tests | What it covers |
 | --- | --- | --- |
@@ -197,6 +210,7 @@ All 40 EditMode tests and 6 PlayMode tests pass in Unity 6000.7.1f1. The EditMod
 | `AgentSpawnSystemTests` | 7 | Count and unique ids, spawn area, spawning once, waiting for a config, several spawners, repeatable placement that doesn’t depend on population size |
 | `HeadlessRunTests` | 13 | Command-line arguments, exact repeats for a seed, no dependence on how steps are split across frames, checksum changes with seed, steps, population and resources |
 | `ResourceSpawnSystemTests` | 4 | Count and unique ids, spawning once, spawn area, placement that depends on the seed but not on the count, placement independent of agents |
+| `MotionSmoothingTests` | 9 | Blend factor and its limits, new agents drawn in place, drawing between the last two steps, simulation unchanged by drawing |
 
 Tests of systems create their own `World`, add only the systems under test, and set the time step by hand, so they never depend on the Editor’s world or frame rate.
 
@@ -210,6 +224,7 @@ The PlayMode tests live in the `AgentWorld.Tests.PlayMode` assembly, in one fixt
 | `Agents_AreSeededFromConfig` | Every agent’s random state matches the one derived from the config seed and its id |
 | `Agents_MoveAndMetabolizeOverFixedSteps` | After at least 5 fixed steps, an agent has moved within bounds, its hunger is up and its energy is down |
 | `SeededRun_RepeatsExactly` | Two 1,000-step runs of the scene with the same seed end in exactly the same state, and a run with another seed doesn’t |
+| `Agents_AreDrawnMovingEvenly` | Over 30 frames, an agent’s drawn position moves by exactly its speed × frame time, while its simulated position moves in steps |
 
 The seeding test assumes no system has drawn from the random streams, so it must change once a behaviour uses them.
 
@@ -235,13 +250,13 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 - **Placeholder behaviour.** Movement is a one-dimensional bounce between x = −4 and x = 4, and metabolism uses fixed linear rates.
 - **Emotion is static.** `AgentEmotion` is baked but no system reads or updates it.
 - **Random streams are unused.** Seeding works, but no behaviour draws from the streams yet.
-- **No presentation layer.** Entities Graphics renders the simulation’s own `LocalTransform` directly. Positions change only on fixed steps, so motion can look uneven when the display rate isn’t a multiple of 60 Hz.
+- **Presentation only smooths motion.** Agents look the same whatever their vitals or emotion, and an agent that jumps to a new place would be drawn sliding there for one step.
 - **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data.
 - **Uniform population.** Every spawned agent has the prefab’s speed, vitals and starting direction. Agents share a narrow strip and can overlap.
 - **Resources are passive.** No agent perceives or eats food yet, and most of it lies outside the strip agents can reach.
 - **Id collisions are possible.** `AgentId` is a 32-bit hash for authored agents, so one could in rare cases match another agent’s id and share its random stream. Nothing checks that spawner id ranges don’t overlap.
 - **Determinism is single-machine.** Results are not verified across machines, operating systems or CPU architectures.
-- **Thin PlayMode coverage.** Six tests cover scene loading, spawning, seeding, basic behaviour and exact repeats. None checks rendering.
+- **Thin PlayMode coverage.** Seven tests cover scene loading, spawning, seeding, basic behaviour, exact repeats and drawn positions. None checks the rendered image.
 
 ### Open questions
 
@@ -258,7 +273,7 @@ Milestone 0 is done; six further milestones are proposed, each adding one cognit
 | Milestone | Status | Scope | Done when |
 | --- | --- | --- | --- |
 | M0 · Simulation core | Done · PR #1 | Assemblies, fixed time step, seeded random streams, 16 EditMode tests | Merged to main |
-| M1 · World, population and headless runs | Next | Agent spawner, resources in the world, presentation layer, headless runner with a seed argument | A seeded headless run of a spawned population repeats exactly |
+| M1 · World, population and headless runs | Tasks done · not merged yet | Agent spawner, resources in the world, presentation layer, headless runner with a seed argument | A seeded headless run of a spawned population repeats exactly |
 | M2 · Perception | Proposed | Agents sense nearby agents and resources through a spatial index | Perception results are tested and deterministic |
 | M3 · Decision-making | Proposed | Needs-based choice of actions such as eat, rest and explore, using vitals and random streams | Agents keep their vitals in range with no scripted paths |
 | M4 · Emotion and memory | Proposed | Appraisal updates valence and arousal; agents remember places and events | Tests show emotion and memory changing choices |
@@ -271,7 +286,7 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 
 - [x] Agent spawner that assigns each spawned agent a stable `AgentId`
 - [x] Resources in the world, such as food, that agents can later perceive and use
-- [ ] Presentation layer that reads simulation state and smooths motion between fixed steps
+- [x] Presentation layer that reads simulation state and smooths motion between fixed steps
 - [x] Headless runner that takes a seed and a step count from the command line
 - [x] PlayMode test that runs the scene and checks a seeded run repeats exactly
 - [x] Decide whether to keep or remove Unity Physics (removed, because nothing used it)
