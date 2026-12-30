@@ -5,6 +5,7 @@
         "AgentWorld.Agents",
         "AgentWorld.Environment",
         "AgentWorld.Headless",
+        "AgentWorld.Presentation",
         "AgentWorld.Simulation",
         "Unity.Entities",
         "Unity.Transforms",

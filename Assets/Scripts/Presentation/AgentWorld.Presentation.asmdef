@@ -1,0 +1,22 @@
+{
+    "name": "AgentWorld.Presentation",
+    "rootNamespace": "AgentWorld",
+    "references": [
+        "AgentWorld.Agents",
+        "AgentWorld.Environment",
+        "Unity.Entities",
+        "Unity.Transforms",
+        "Unity.Mathematics",
+        "Unity.Burst",
+        "Unity.Collections"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

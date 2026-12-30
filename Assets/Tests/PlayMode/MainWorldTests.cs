@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Mathematics;
 using Unity.Transforms;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -169,6 +170,53 @@ namespace AgentWorld.Tests
             Assert.That(position.x,
                 Is.InRange(AgentMovementSystem.MinX, AgentMovementSystem.MaxX));
             Assert.That(vitals.Energy, Is.LessThan(startVitals.Energy));
+        }
+
+        [UnityTest]
+        public IEnumerator Agents_AreDrawnMovingEvenly()
+        {
+            using var smoothed = m_Em.CreateEntityQuery(
+                typeof(PreviousTransform), typeof(AgentMovement), typeof(LocalTransform), typeof(LocalToWorld));
+            yield return WaitUntil(() => !smoothed.IsEmpty, "agents to get presentation components");
+            for (int i = 0; i < 10; i++) // let the first fixed steps pass
+                yield return null;
+
+            // An agent with room to move, so that it does not turn during the test.
+            var agent = Entity.Null;
+            using (var entities = smoothed.ToEntityArray(Allocator.Temp))
+            {
+                foreach (var entity in entities)
+                {
+                    float x = m_Em.GetComponentData<LocalTransform>(entity).Position.x;
+                    if (m_Em.GetComponentData<AgentMovement>(entity).Direction * x < 0f)
+                        agent = entity;
+                }
+            }
+            Assert.That(agent, Is.Not.EqualTo(Entity.Null));
+
+            var movement = m_Em.GetComponentData<AgentMovement>(agent);
+            var world = World.DefaultGameObjectInjectionWorld;
+            // Test code resumes after the world's clock has advanced but before
+            // the agents are redrawn, so what is drawn now belongs to the time
+            // read one frame earlier.
+            double drawnTime = world.Time.ElapsedTime;
+            yield return null;
+            double startTime = drawnTime;
+            float startX = m_Em.GetComponentData<LocalToWorld>(agent).Position.x;
+            int unevenSteps = 0;
+            for (int frame = 0; frame < 30; frame++)
+            {
+                drawnTime = world.Time.ElapsedTime;
+                yield return null;
+                float expected = movement.Direction * movement.Speed * (float)(drawnTime - startTime);
+                float moved = m_Em.GetComponentData<LocalToWorld>(agent).Position.x - startX;
+                Assert.That(moved, Is.EqualTo(expected).Within(1e-4f), $"frame {frame}");
+
+                float simulated = m_Em.GetComponentData<LocalTransform>(agent).Position.x - startX;
+                if (math.abs(simulated - moved) > 1e-3f)
+                    unevenSteps++;
+            }
+            Assert.That(unevenSteps, Is.GreaterThan(0), "nothing was smoothed");
         }
 
         [UnityTest]
