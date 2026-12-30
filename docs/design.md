@@ -28,7 +28,6 @@ The project runs on Unity 6000.7.1f1 with the Universal Render Pipeline (URP) an
 | Collections | 6.7.0 | Native containers (pulled in by Entities) |
 | Burst | 2.0.0 | Compiling systems to native code |
 | Universal Render Pipeline | 17.7.0 | Rendering (PC and Mobile pipeline assets) |
-| Unity Physics | 6.7.0 | Installed, not used yet |
 | Input System | 6.7.0 | Installed with the project template |
 | Test Framework | 1.9.0 | EditMode and PlayMode tests |
 | Pipeline (`com.unity.pipeline`) | 1.2.0 | Driving the Editor from the Unity CLI |
@@ -246,7 +245,6 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 
 ### Open questions
 
-- Should Unity Physics stay installed? Nothing uses it, and `AGENTS.md` asks for no unneeded dependencies.
 - Will the world stay 2D? Agents start on a ground plane, but full 3D movement isn’t ruled out.
 - What target population size should performance work aim for? The spawner’s default is 1,000 agents.
 - Is cross-machine determinism a requirement, or only same-machine reproducibility?
@@ -276,7 +274,7 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 - [ ] Presentation layer that reads simulation state and smooths motion between fixed steps
 - [x] Headless runner that takes a seed and a step count from the command line
 - [x] PlayMode test that runs the scene and checks a seeded run repeats exactly
-- [ ] Decide whether to keep or remove Unity Physics
+- [x] Decide whether to keep or remove Unity Physics (removed, because nothing used it)
 
 ### M2 · Perception
 
