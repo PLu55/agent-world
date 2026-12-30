@@ -65,3 +65,5 @@ a conventional game.
 - Keep the Agent World design document up to date: update it
   whenever a change affects what it describes.
   https://claude.ai/artifact/SpDpf8tdVHM5Svt4vVKPsS
+  Edit the original first, then make the same change in the
+  copy at docs/design.md.

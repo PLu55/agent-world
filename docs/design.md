@@ -1,0 +1,262 @@
+# Agent World design document
+
+Dec 30, 2026 · PLux
+
+> This is a copy. The original is the [Agent World design document](https://claude.ai/artifact/SpDpf8tdVHM5Svt4vVKPsS) on claude.ai. Edit the original first, then refresh this file.
+
+## Overview
+
+Agent World’s simulation core is in place: one agent with vitals, emotion state and movement, running on a fixed time step with seeded randomness, covered by 16 EditMode tests and 3 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+
+Design goals, taken from the project’s `AGENTS.md`:
+
+- Keep simulation separate from visualization, and allow runs with no visualization at all.
+- Use data-oriented design: Unity Entities (ECS), Jobs and Burst.
+- Make runs reproducible: simulation time independent of rendering time, and seeded stochastic processes.
+- Make update order explicit through declared system dependencies.
+- Keep cognitive models modular and replaceable.
+- Avoid managed allocations in simulation loops.
+
+## Technology and project setup
+
+The project runs on Unity 6000.7.1f1 with the Universal Render Pipeline (URP) and the Entities 6.7 line. Versions below are as resolved in `Packages/packages-lock.json`.
+
+| Package | Version | Used for |
+| --- | --- | --- |
+| Entities (`com.unity.entities`) | 6.7.0 | ECS world, components, systems, baking |
+| Entities Graphics | 6.7.0 | Rendering baked entities |
+| Collections | 6.7.0 | Native containers (pulled in by Entities) |
+| Burst | 2.0.0 | Compiling systems to native code |
+| Universal Render Pipeline | 17.7.0 | Rendering (PC and Mobile pipeline assets) |
+| Unity Physics | 6.7.0 | Installed, not used yet |
+| Input System | 6.7.0 | Installed with the project template |
+| Test Framework | 1.9.0 | EditMode and PlayMode tests |
+| Pipeline (`com.unity.pipeline`) | 1.2.0 | Driving the Editor from the Unity CLI |
+
+Unity Mathematics is used throughout, through the Entities packages.
+
+### Repository layout
+
+- `Assets/Scripts/Simulation/`: the `AgentWorld.Simulation` assembly, holding simulation-wide config and random numbers.
+- `Assets/Scripts/Agents/`: the `AgentWorld.Agents` assembly, split into `Authoring/`, `Components/` and `Systems/`.
+- `Assets/Tests/EditMode/`: the `AgentWorld.Tests.EditMode` test assembly, built only in the Editor.
+- `Assets/Tests/PlayMode/`: the `AgentWorld.Tests.PlayMode` test assembly, which tests the real `MainWorld` scene.
+- `Assets/Scenes/MainWorld.unity`: the only build scene, with its sub-scene `Assets/Scenes/MainWorld/AgentSubScene.unity`.
+- `Assets/Settings/`: URP pipeline assets, renderers and volume profiles.
+- `Assets/Materials/`: `AgentMaterial` and `Grass1Material`.
+- `AGENTS.md`: project rules for contributors and coding agents, imported by `CLAUDE.md`.
+- `docs/design.md`: a Markdown copy of this document, refreshed whenever this document changes.
+
+Work happens on feature branches merged into `main` through pull requests. The simulation core landed in [PR #1](https://github.com/PLu55/agent-world/pull/1).
+
+## Architecture
+
+Code is split into two runtime assemblies and two test assemblies with one-way references: tests reference agents and simulation, agents reference simulation, and none reference rendering.
+
+**Agent code depends on Simulation and Unity ECS, not on rendering.** Arrows point from an assembly to what it references.
+
+```mermaid
+flowchart TD
+    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 16 EditMode tests<br/>Calls Step functions, runs test worlds"]
+    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>3 PlayMode tests in the real MainWorld<br/>Checks loading, seeding, behaviour"]
+    Agents["<b>AgentWorld.Agents</b><br/>Components: movement, vitals, emotion<br/>AgentId and AgentRandom<br/>AgentAuthoring and its baker<br/>Systems: seeding, metabolism, movement"]
+    Simulation["<b>AgentWorld.Simulation</b><br/>SimulationConfig and its authoring<br/>SimulationRandom: seeded streams"]
+    ECS["<b>Unity ECS packages</b><br/>Entities and Entities.Hybrid<br/>Transforms, Mathematics<br/>Burst, Collections"]
+    EditMode --> Agents
+    EditMode --> Simulation
+    PlayMode --> Agents
+    PlayMode --> Simulation
+    Agents --> Simulation
+    Agents --> ECS
+    Simulation --> ECS
+```
+
+**From scene to simulation.** Entities Graphics renders the same `LocalTransform` that the simulation writes.
+
+```mermaid
+flowchart LR
+    Main["<b>MainWorld.unity</b><br/>Camera, lights,<br/>ground, SubScene"] --> Sub["<b>AgentSubScene</b><br/>Agent and<br/>SimulationConfig"]
+    Sub --> Bakers["<b>Bakers</b><br/>Authoring to<br/>ECS components"]
+    Bakers --> World["<b>Default World</b><br/>Agent group runs<br/>each fixed step"]
+```
+
+`AgentWorld.Simulation` holds what every subsystem shares, and `AgentWorld.Agents` holds agent data and behaviour. Both depend only on Unity’s ECS packages, so either can run in a world with no rendering.
+
+### Scenes and baking
+
+`MainWorld.unity` holds the camera, lights, ground and a `SubScene` component that points at `AgentSubScene.unity`. Objects in the sub-scene carry authoring components. Unity bakes them into entities in the Editor, and the baked data loads into the Default World at runtime.
+
+### Simulation and visualization
+
+Simulation and rendering share one world today: Entities Graphics draws each agent from the `LocalTransform` that `AgentMovementSystem` writes. Separating them, with a presentation layer that smooths motion between fixed steps, is planned for Milestone 1.
+
+## Data model and systems
+
+An agent is one entity carrying five agent components plus its `LocalTransform`; one `SimulationConfig` singleton holds world-wide settings. All components are unmanaged `IComponentData` structs, so systems can run under Burst with no managed allocations.
+
+| Component | Fields | Written by |
+| --- | --- | --- |
+| `AgentMovement` | `Speed` (units per second), `Direction` (+1 or −1 along X) | Baker; `AgentMovementSystem` |
+| `AgentVitals` | `Hunger` (0–1), `Energy` (0–1) | Baker; `AgentMetabolismSystem` |
+| `AgentEmotion` | `Valence` (−1 to 1), `Arousal` (0–1) | Baker only; no system updates it yet |
+| `AgentId` | `Value` (uint), stable across runs | Baker |
+| `AgentRandom` | `Value` (Unity.Mathematics `Random`); state 0 means not yet seeded | Baker (unseeded); `AgentRandomSeedingSystem` |
+| `LocalTransform` | Position, rotation, scale | Baker (dynamic transform); `AgentMovementSystem` |
+| `SimulationConfig` (singleton) | `Seed` (uint), the root seed for all random streams | `SimulationConfigAuthoring` baker |
+
+Authoring happens in the sub-scene. `AgentAuthoring` exposes speed, hunger, energy, valence and arousal in the Inspector, and its baker clamps each to its range. `SimulationConfigAuthoring` exposes the seed (currently 1).
+
+### Update order
+
+All agent systems live in `AgentSimulationSystemGroup`, which runs inside Unity’s `FixedStepSimulationSystemGroup`. Each fixed step runs, in order:
+
+1. `AgentRandomSeedingSystem` (runs first in the group): seeds every unseeded `AgentRandom` from the config seed and the agent’s id. It does nothing until a `SimulationConfig` exists.
+2. `AgentMetabolismSystem`: raises hunger by 0.02 per second and lowers energy by 0.01 per second, both clamped to 0–1.
+3. `AgentMovementSystem` (declared after metabolism): moves the agent along X by speed × time step, and reverses direction at x = −4 and x = 4.
+
+Each system’s per-step rule is a static `Step` function, which the tests call directly. Metabolism runs before movement so that later movement rules can read the current step’s vitals.
+
+## Time and determinism
+
+The same seed and the same number of fixed steps give identical results on one machine; a test checks this exactly over 1000 steps in two separate worlds.
+
+### Fixed time step
+
+Agent systems run in `FixedStepSimulationSystemGroup`, whose default step is 1/60 s. When a frame takes longer than one step, the group runs several steps to catch up, so simulated time tracks real time without depending on frame rate. Inside the group, `SystemAPI.Time.DeltaTime` is the fixed step, so systems need no special time handling.
+
+### Seeded random streams
+
+Each agent owns an independent random stream. Its starting state comes from the root seed and the agent’s stable id:
+
+```math
+\text{state}_0 = \operatorname{hash}(\text{seed},\ \text{agentId}), \quad \text{with } 0 \text{ replaced by } 1
+```
+
+`SimulationRandom.Create(seed, streamId)` computes this with `math.hash` from Unity Mathematics. Because a stream depends only on the seed and the agent’s own id, adding, removing or reordering other agents never changes an agent’s sequence. Nothing consumes the streams yet.
+
+### Stable agent ids
+
+The agent baker derives `AgentId` from the authoring object’s `GlobalObjectId`, its identity in the scene file. The id therefore survives rebakes and does not depend on hierarchy order. This only runs in the Editor, where baking happens; agents created at runtime will need ids assigned by their spawner.
+
+## Testing and tooling
+
+All 16 EditMode tests and 3 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+
+| Test fixture | Tests | What it covers |
+| --- | --- | --- |
+| `AgentMetabolismTests` | 3 | Hunger and energy rates, clamping to 0–1, zero time step |
+| `AgentMovementTests` | 3 | Movement by speed × time step, reversal at both bounds |
+| `AgentSimulationSystemGroupTests` | 3 | 60 steps in a test world, determinism across two worlds over 1000 steps, group placed under the fixed-step group |
+| `SimulationRandomTests` | 4 | Same seed and stream repeat, different seeds or streams differ, zero inputs give a valid state |
+| `AgentRandomSeedingSystemTests` | 3 | Seeding from seed and id, no reseeding of a used stream, no seeding without a config |
+
+Tests of systems create their own `World`, add only the systems under test, and set the time step by hand, so they never depend on the Editor’s world or frame rate.
+
+The PlayMode tests live in the `AgentWorld.Tests.PlayMode` assembly, in one fixture, `MainWorldTests`. Each test loads the real `MainWorld` scene, waits for the baked agents to stream in, and unloads the scene afterwards.
+
+| PlayMode test | What it checks |
+| --- | --- |
+| `MainWorld_LoadsWithoutErrors` | The scene loads and runs for 10 frames with no errors logged |
+| `Agents_AreSeededFromConfig` | Every agent’s random state matches the one derived from the config seed and its id |
+| `Agents_MoveAndMetabolizeOverFixedSteps` | After at least 5 fixed steps, an agent has moved within bounds, its hunger is up and its energy is down |
+
+The seeding test assumes no system has drawn from the random streams, so it must change once a behaviour uses them.
+
+### Editor workflow
+
+The Unity CLI drives the open Editor through the Pipeline package. A change is checked in this order:
+
+1. Edit C# files on disk.
+2. Recompile and wait for the domain reload: `unity command script recompile --wait`.
+3. Run the EditMode tests: `unity command test run --mode editor --filter-type assembly --filter AgentWorld.Tests.EditMode --async-tests true --wait`.
+4. Run the PlayMode tests: `unity command test run --mode playmode --async-tests`, then read the results with `unity command test status`.
+5. Confirm zero console errors: `unity command console status`.
+6. When a change affects runtime behaviour, enter Play mode once and read entity state with `unity command script eval`.
+
+The installed Unity CLI is 1.4.0; `unity self-update` installs newer versions.
+
+## Known limitations and open questions
+
+The current agent behaviour is a placeholder that proves the pipeline end to end; the limits below are known and accepted for now.
+
+### Limitations
+
+- **Placeholder behaviour.** Movement is a one-dimensional bounce between x = −4 and x = 4, and metabolism uses fixed linear rates.
+- **Emotion is static.** `AgentEmotion` is baked but no system reads or updates it.
+- **Random streams are unused.** Seeding works, but no behaviour draws from the streams yet.
+- **No presentation layer.** Entities Graphics renders the simulation’s own `LocalTransform` directly. Positions change only on fixed steps, so motion can look uneven when the display rate isn’t a multiple of 60 Hz.
+- **No headless runner.** There is no entry point for running without rendering, and no way to pass a seed on the command line.
+- **One authored agent.** There is no spawner yet, and runtime-spawned agents would have no `AgentId`.
+- **Id collisions are possible.** `AgentId` is a 32-bit hash, so two agents could in rare cases share a random stream.
+- **Determinism is single-machine.** Results are not verified across machines, operating systems or CPU architectures.
+- **Thin PlayMode coverage.** Three tests cover scene loading, seeding and basic behaviour with one agent. None checks that a seeded run of the scene repeats exactly.
+
+### Open questions
+
+- Should Unity Physics stay installed? Nothing uses it, and `AGENTS.md` asks for no unneeded dependencies.
+- Will the world stay 2D (agents on a ground plane) or need full 3D movement?
+- What target population size should performance work aim for: hundreds, thousands or more agents?
+- Is cross-machine determinism a requirement, or only same-machine reproducibility?
+
+## Future developments: milestones
+
+Milestone 0 is done; six further milestones are proposed, each adding one cognitive capability on top of the last. The order and scope are a first draft, and no dates are set.
+
+**Six proposed milestones build on the finished simulation core.** The order is proposed, and no dates are set.
+
+| Milestone | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| M0 · Simulation core | Done · PR #1 | Assemblies, fixed time step, seeded random streams, 16 EditMode tests | Merged to main |
+| M1 · World, population and headless runs | Next | Agent spawner, resources in the world, presentation layer, headless runner with a seed argument | A seeded headless run of a spawned population repeats exactly |
+| M2 · Perception | Proposed | Agents sense nearby agents and resources through a spatial index | Perception results are tested and deterministic |
+| M3 · Decision-making | Proposed | Needs-based choice of actions such as eat, rest and explore, using vitals and random streams | Agents keep their vitals in range with no scripted paths |
+| M4 · Emotion and memory | Proposed | Appraisal updates valence and arousal; agents remember places and events | Tests show emotion and memory changing choices |
+| M5 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
+| M6 · Learning | Proposed | Agents learn the value of actions from outcomes, as a replaceable model | A learned policy beats the fixed policy in a set scenario |
+
+Each milestone ends with tests for its new systems, a determinism check with a fixed seed, and zero console errors.
+
+### M1 · World, population and headless runs
+
+- [ ] Agent spawner that assigns each spawned agent a stable `AgentId`
+- [ ] Resources in the world, such as food, that agents can later perceive and use
+- [ ] Presentation layer that reads simulation state and smooths motion between fixed steps
+- [ ] Headless runner that takes a seed and a step count from the command line
+- [ ] PlayMode test that runs the scene and checks a seeded run repeats exactly
+- [ ] Decide whether to keep or remove Unity Physics
+
+### M2 · Perception
+
+- [ ] Spatial index for nearby agents and resources
+- [ ] Perception components that hold what each agent currently senses
+- [ ] Perception range and limits set per agent at authoring time
+
+### M3 · Decision-making
+
+- [ ] Needs derived from vitals, such as hunger and energy
+- [ ] Action selection between eat, rest and explore, drawing on each agent’s random stream
+- [ ] Movement driven by the chosen action instead of the placeholder bounce
+
+### M4 · Emotion and memory
+
+- [ ] Appraisal system that updates valence and arousal from events
+- [ ] Per-agent memory of places and events, stored in dynamic buffers
+- [ ] Emotion and memory as inputs to decision-making
+
+### M5 · Social interaction
+
+- [ ] Relationship state between pairs of agents
+- [ ] Signals agents send and perceive
+- [ ] Social influence on emotion and choices
+
+### M6 · Learning
+
+- [ ] Learning model that updates action values from outcomes
+- [ ] Interface that lets learning and fixed policies be swapped
+- [ ] Scenario for comparing learned and fixed behaviour
+
+### Cross-cutting work
+
+- [ ] Logging and export of run data for analysis
+- [ ] Profiling as the population grows
+- [x] Update the Unity CLI to the latest version
