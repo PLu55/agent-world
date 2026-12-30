@@ -51,7 +51,10 @@ namespace AgentWorld.Tests
             agents.AddSystemToUpdateList(world.CreateSystem<AgentRandomSeedingSystem>());
             agents.AddSystemToUpdateList(world.CreateSystem<AgentMetabolismSystem>());
             agents.AddSystemToUpdateList(world.CreateSystem<AgentMovementSystem>());
+            var environment = world.CreateSystemManaged<EnvironmentSystemGroup>();
+            environment.AddSystemToUpdateList(world.CreateSystem<ResourceSpawnSystem>());
             var fixedStep = world.CreateSystemManaged<FixedStepSimulationSystemGroup>();
+            fixedStep.AddSystemToUpdateList(environment);
             fixedStep.AddSystemToUpdateList(agents);
             fixedStep.SortSystems();
 
@@ -76,7 +79,7 @@ namespace AgentWorld.Tests
             }
             Assert.That(stepper.StepsDone, Is.EqualTo(total));
 
-            ulong checksum = AgentChecksum.Compute(em, out int agentCount);
+            ulong checksum = SimulationChecksum.Compute(em, out int agentCount, out _);
             Assert.That(agentCount, Is.EqualTo(count));
             return checksum;
         }
@@ -91,6 +94,23 @@ namespace AgentWorld.Tests
         public void Run_DoesNotDependOnHowStepsAreSplitAcrossFrames()
         {
             Assert.That(Simulate(42u, new[] { 1, 99, 150 }), Is.EqualTo(Simulate(42u, new[] { 250 })));
+        }
+
+        [Test]
+        public void Checksum_CoversResources()
+        {
+            using var world = new World("ChecksumTestWorld");
+            var em = world.EntityManager;
+            ulong empty = SimulationChecksum.Compute(em, out _, out _);
+
+            var food = em.CreateEntity(typeof(Resource), typeof(ResourceId), typeof(LocalTransform));
+            ulong before = SimulationChecksum.Compute(em, out _, out int count);
+            em.SetComponentData(food, new Resource { Kind = ResourceKind.Food, Amount = 0.5f });
+            ulong after = SimulationChecksum.Compute(em, out _, out _);
+
+            Assert.That(count, Is.EqualTo(1));
+            Assert.That(before, Is.Not.EqualTo(empty));
+            Assert.That(after, Is.Not.EqualTo(before));
         }
 
         [Test]

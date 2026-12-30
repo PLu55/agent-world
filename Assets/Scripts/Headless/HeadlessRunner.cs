@@ -57,8 +57,8 @@ namespace AgentWorld
                     await Awaitable.NextFrameAsync();
                 }
 
-                ulong checksum = AgentChecksum.Compute(em, out int agents);
-                Print(LogType.Log, $"seed={config.Seed} steps={stepper.StepsDone} agents={agents} checksum={checksum:x16}");
+                ulong checksum = SimulationChecksum.Compute(em, out int agents, out int resources);
+                Print(LogType.Log, $"seed={config.Seed} steps={stepper.StepsDone} agents={agents} resources={resources} checksum={checksum:x16}");
                 Application.Quit(0);
             }
             catch (Exception e)

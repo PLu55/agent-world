@@ -107,6 +107,30 @@ namespace AgentWorld.Tests
         }
 
         [UnityTest]
+        public IEnumerator ResourceSpawner_CreatesFoodWithUniqueIds()
+        {
+            using var spawners = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<ResourceSpawner>()
+                .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState)
+                .Build(m_Em);
+            int expected = spawners.GetSingleton<ResourceSpawner>().Count;
+            Assert.That(expected, Is.GreaterThan(0));
+            using var query = m_Em.CreateEntityQuery(typeof(Resource), typeof(ResourceId));
+            yield return WaitUntil(() => query.CalculateEntityCount() >= expected, "the resources to spawn");
+
+            var ids = new HashSet<uint>();
+            using var resourceIds = query.ToComponentDataArray<ResourceId>(Allocator.Temp);
+            foreach (var id in resourceIds)
+                Assert.That(ids.Add(id.Value), $"duplicate id {id.Value}");
+            using var resources = query.ToComponentDataArray<Resource>(Allocator.Temp);
+            foreach (var resource in resources)
+            {
+                Assert.That(resource.Kind, Is.EqualTo(ResourceKind.Food));
+                Assert.That(resource.Amount, Is.GreaterThan(0f));
+            }
+        }
+
+        [UnityTest]
         public IEnumerator Agents_AreSeededFromConfig()
         {
             yield return WaitUntil(AllAgentsSeeded, "agents to be seeded");
@@ -163,9 +187,10 @@ namespace AgentWorld.Tests
 
                 m_Config.SetSingleton(new SimulationConfig { Seed = seeds[i] });
                 m_Stepper.Run(steps);
-                checksums[i] = AgentChecksum.Compute(m_Em, out int agents);
+                checksums[i] = SimulationChecksum.Compute(m_Em, out int agents, out int resources);
                 Assert.That(agents, Is.GreaterThan(1), "the population did not spawn");
-                TestContext.WriteLine($"seed={seeds[i]} steps={steps} agents={agents} checksum={checksums[i]:x16}");
+                Assert.That(resources, Is.GreaterThan(0), "no resources spawned");
+                TestContext.WriteLine($"seed={seeds[i]} steps={steps} agents={agents} resources={resources} checksum={checksums[i]:x16}");
             }
 
             Assert.That(checksums[1], Is.EqualTo(checksums[0]), "same seed");

@@ -3,6 +3,7 @@
     "rootNamespace": "AgentWorld.Tests",
     "references": [
         "AgentWorld.Agents",
+        "AgentWorld.Environment",
         "AgentWorld.Headless",
         "AgentWorld.Simulation",
         "Unity.Entities",

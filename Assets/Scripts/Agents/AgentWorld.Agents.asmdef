@@ -2,6 +2,7 @@
     "name": "AgentWorld.Agents",
     "rootNamespace": "AgentWorld",
     "references": [
+        "AgentWorld.Environment",
         "AgentWorld.Simulation",
         "Unity.Entities",
         "Unity.Entities.Hybrid",
