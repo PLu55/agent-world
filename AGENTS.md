@@ -62,3 +62,6 @@ a conventional game.
 - Use Unity CLI to inspect Editor state when necessary.
 - Verify compilation and tests after modifications.
 - Report unresolved errors and assumptions.
+- Keep the Agent World design document up to date: update it
+  whenever a change affects what it describes.
+  https://claude.ai/artifact/SpDpf8tdVHM5Svt4vVKPsS
