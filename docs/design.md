@@ -6,7 +6,7 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, running on a fixed time step with seeded randomness, covered by 35 EditMode tests and 4 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, running on a fixed time step with seeded randomness, covered by 35 EditMode tests and 5 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
 Design goals, taken from the project’s `AGENTS.md`:
 
@@ -60,7 +60,7 @@ Code is split into three runtime assemblies and two test assemblies with one-way
 ```mermaid
 flowchart TD
     EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 35 EditMode tests<br/>Calls Step functions, runs test worlds"]
-    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>4 PlayMode tests in the real MainWorld<br/>Checks loading, spawning, seeding, behaviour"]
+    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>5 PlayMode tests in the real MainWorld<br/>Loading, spawning, behaviour, exact repeats"]
     Agents["<b>AgentWorld.Agents</b><br/>Components: movement, vitals, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: spawning, seeding, metabolism, movement"]
     Simulation["<b>AgentWorld.Simulation</b><br/>SimulationConfig and its authoring<br/>SimulationRandom: seeded streams"]
     Headless["<b>AgentWorld.Headless</b><br/>Command-line runs without rendering<br/>Exact step counts, result checksum"]
@@ -68,6 +68,7 @@ flowchart TD
     EditMode --> Agents
     EditMode --> Simulation
     EditMode --> Headless
+    PlayMode --> Headless
     PlayMode --> Agents
     PlayMode --> Simulation
     Headless --> Agents
@@ -171,7 +172,7 @@ With the Editor open, `unity command build run --target StandaloneLinux64 --outp
 
 ## Testing and tooling
 
-All 35 EditMode tests and 4 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+All 35 EditMode tests and 5 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
 
 | Test fixture | Tests | What it covers |
 | --- | --- | --- |
@@ -193,6 +194,7 @@ The PlayMode tests live in the `AgentWorld.Tests.PlayMode` assembly, in one fixt
 | `Spawner_CreatesItsPopulationWithUniqueIds` | The scene’s spawner creates every agent in its id range, and no two agents share an id |
 | `Agents_AreSeededFromConfig` | Every agent’s random state matches the one derived from the config seed and its id |
 | `Agents_MoveAndMetabolizeOverFixedSteps` | After at least 5 fixed steps, an agent has moved within bounds, its hunger is up and its energy is down |
+| `SeededRun_RepeatsExactly` | Two 1,000-step runs of the scene with the same seed end in exactly the same state, and a run with another seed doesn’t |
 
 The seeding test assumes no system has drawn from the random streams, so it must change once a behaviour uses them.
 
@@ -223,7 +225,7 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 - **Uniform population.** Every spawned agent has the prefab’s speed, vitals and starting direction. Agents share a narrow strip and can overlap.
 - **Id collisions are possible.** `AgentId` is a 32-bit hash for authored agents, so one could in rare cases match another agent’s id and share its random stream. Nothing checks that spawner id ranges don’t overlap.
 - **Determinism is single-machine.** Results are not verified across machines, operating systems or CPU architectures.
-- **Thin PlayMode coverage.** Four tests cover scene loading, spawning, seeding and basic behaviour. None checks that a seeded run of the scene repeats exactly.
+- **Thin PlayMode coverage.** Five tests cover scene loading, spawning, seeding, basic behaviour and exact repeats. None checks rendering.
 
 ### Open questions
 
@@ -256,7 +258,7 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 - [ ] Resources in the world, such as food, that agents can later perceive and use
 - [ ] Presentation layer that reads simulation state and smooths motion between fixed steps
 - [x] Headless runner that takes a seed and a step count from the command line
-- [ ] PlayMode test that runs the scene and checks a seeded run repeats exactly
+- [x] PlayMode test that runs the scene and checks a seeded run repeats exactly
 - [ ] Decide whether to keep or remove Unity Physics
 
 ### M2 · Perception
