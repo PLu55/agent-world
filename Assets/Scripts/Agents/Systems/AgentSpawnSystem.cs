@@ -56,8 +56,7 @@ namespace AgentWorld
         // population size does not move the agents that remain.
         public static float3 Place(in AgentSpawner spawner, uint seed, uint id, float height)
         {
-            var rng = SimulationRandom.Create(seed, math.hash(new uint2(id, PlacementSalt)));
-            float2 xz = spawner.Center + rng.NextFloat2(-spawner.HalfExtents, spawner.HalfExtents);
+            float2 xz = GroundPlacement.Place(spawner.Center, spawner.HalfExtents, seed, id, PlacementSalt);
             return new float3(xz.x, height, xz.y);
         }
     }

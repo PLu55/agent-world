@@ -6,7 +6,7 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, running on a fixed time step with seeded randomness, covered by 35 EditMode tests and 5 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, in a world with 200 food items, running on a fixed time step with seeded randomness, covered by 40 EditMode tests and 6 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
 Design goals, taken from the project’s `AGENTS.md`:
 
@@ -38,14 +38,15 @@ Unity Mathematics is used throughout, through the Entities packages.
 ### Repository layout
 
 - `Assets/Scripts/Simulation/`: the `AgentWorld.Simulation` assembly, holding simulation-wide config and random numbers.
+- `Assets/Scripts/Environment/`: the `AgentWorld.Environment` assembly, holding the world around the agents, such as resources.
 - `Assets/Scripts/Agents/`: the `AgentWorld.Agents` assembly, split into `Authoring/`, `Components/` and `Systems/`.
 - `Assets/Scripts/Headless/`: the `AgentWorld.Headless` assembly, which runs a built player from the command line without rendering.
 - `Assets/Tests/EditMode/`: the `AgentWorld.Tests.EditMode` test assembly, built only in the Editor.
 - `Assets/Tests/PlayMode/`: the `AgentWorld.Tests.PlayMode` test assembly, which tests the real `MainWorld` scene.
 - `Assets/Scenes/MainWorld.unity`: the only build scene, with its sub-scene `Assets/Scenes/MainWorld/AgentSubScene.unity`.
 - `Assets/Settings/`: URP pipeline assets, renderers and volume profiles.
-- `Assets/Materials/`: `AgentMaterial` and `Grass1Material`.
-- `Assets/Prefabs/`: the `Agent` prefab, used by the spawner and the authored agent.
+- `Assets/Materials/`: `AgentMaterial`, `FoodMaterial` and `Grass1Material`.
+- `Assets/Prefabs/`: the `Agent` prefab, used by the spawner and the authored agent, and the food prefab.
 - `AGENTS.md`: project rules for contributors and coding agents, imported by `CLAUDE.md`.
 - `docs/design.md`: a Markdown copy of this document, refreshed whenever this document changes.
 
@@ -53,27 +54,34 @@ Work happens on feature branches merged into `main` through pull requests. The s
 
 ## Architecture
 
-Code is split into three runtime assemblies and two test assemblies with one-way references: tests and the headless runner reference agents and simulation, agents reference simulation, and none reference rendering.
+Code is split into four runtime assemblies and two test assemblies with one-way references: tests and the headless runner reference all the others, agents reference environment and simulation, environment references simulation, and none reference rendering.
 
 **Agent code depends on Simulation and Unity ECS, not on rendering.** Arrows point from an assembly to what it references.
 
 ```mermaid
 flowchart TD
-    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 35 EditMode tests<br/>Calls Step functions, runs test worlds"]
-    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>5 PlayMode tests in the real MainWorld<br/>Loading, spawning, behaviour, exact repeats"]
+    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 40 EditMode tests<br/>Calls Step functions, runs test worlds"]
+    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>6 PlayMode tests in the real MainWorld<br/>Loading, spawning, behaviour, exact repeats"]
     Agents["<b>AgentWorld.Agents</b><br/>Components: movement, vitals, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: spawning, seeding, metabolism, movement"]
+    Environment["<b>AgentWorld.Environment</b><br/>Resources such as food, with authoring<br/>Systems: resource spawning"]
     Simulation["<b>AgentWorld.Simulation</b><br/>SimulationConfig and its authoring<br/>SimulationRandom: seeded streams"]
     Headless["<b>AgentWorld.Headless</b><br/>Command-line runs without rendering<br/>Exact step counts, result checksum"]
     ECS["<b>Unity ECS packages</b><br/>Entities and Entities.Hybrid<br/>Transforms, Mathematics<br/>Burst, Collections"]
     EditMode --> Agents
     EditMode --> Simulation
     EditMode --> Headless
+    EditMode --> Environment
     PlayMode --> Headless
+    PlayMode --> Environment
     PlayMode --> Agents
     PlayMode --> Simulation
     Headless --> Agents
+    Headless --> Environment
     Headless --> Simulation
+    Agents --> Environment
     Agents --> Simulation
+    Environment --> Simulation
+    Environment --> ECS
     Agents --> ECS
     Simulation --> ECS
 ```
@@ -82,12 +90,12 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    Main["<b>MainWorld.unity</b><br/>Camera, lights,<br/>ground, SubScene"] --> Sub["<b>AgentSubScene</b><br/>Agent, spawner,<br/>SimulationConfig"]
+    Main["<b>MainWorld.unity</b><br/>Camera, lights,<br/>ground, SubScene"] --> Sub["<b>AgentSubScene</b><br/>Agent, spawners,<br/>SimulationConfig"]
     Sub --> Bakers["<b>Bakers</b><br/>Authoring to<br/>ECS components"]
     Bakers --> World["<b>Default World</b><br/>Agent group runs<br/>each fixed step"]
 ```
 
-`AgentWorld.Simulation` holds what every subsystem shares, and `AgentWorld.Agents` holds agent data and behaviour. Both depend only on Unity’s ECS packages, so either can run in a world with no rendering.
+`AgentWorld.Simulation` holds what every subsystem shares, and `AgentWorld.Agents` holds agent data and behaviour. The environment assembly holds what agents can find in the world. All three depend only on each other and Unity’s ECS packages, so they can run in a world with no rendering.
 
 ### Scenes and baking
 
@@ -121,9 +129,15 @@ An `AgentSpawner` component creates a population from the `Agent` prefab on the 
 - **Placement:** each agent gets a random position on the ground plane, derived from the seed and its id. Changing the population size therefore doesn’t move the other agents. Placement uses its own random stream, so the agent’s behaviour stream is untouched.
 - **Area:** 8 × 180 units by default, because the placeholder movement keeps agents between x = −4 and x = 4.
 
+### Resources
+
+A `Resource` has a kind and an amount. Food is the only kind so far. Each resource also has a `ResourceId`, which is separate from agent ids.
+
+A `ResourceSpawner` places resources the same way agents are placed: once, from the seed and each id, using its own random positions. `MainWorld` spawns 200 food items of 1 unit each over 180 × 180 units. Amounts don’t change yet, because nothing eats or regrows food.
+
 ### Update order
 
-All agent systems live in `AgentSimulationSystemGroup`, which runs inside Unity’s `FixedStepSimulationSystemGroup`. Each fixed step runs, in order:
+Resources are updated before agents, in `EnvironmentSystemGroup`: `ResourceSpawnSystem` creates each enabled spawner’s resources once a `SimulationConfig` exists. All agent systems live in `AgentSimulationSystemGroup`, which runs inside Unity’s `FixedStepSimulationSystemGroup`. Each fixed step then runs, in order:
 
 1. `AgentSpawnSystem` (runs first in the group): creates the population of each enabled `AgentSpawner` once a `SimulationConfig` exists.
 2. `AgentRandomSeedingSystem` (runs after spawning): seeds every unseeded `AgentRandom` from the config seed and the agent’s id. It does nothing until a `SimulationConfig` exists.
@@ -160,19 +174,19 @@ A built player started with `-simSteps` runs exactly that many fixed steps witho
 
 ```bash
 ./agent-world -batchmode -nographics -logFile - -simSteps 1000 -simSeed 42
-# [HeadlessRun] seed=42 steps=1000 agents=1001 checksum=555915604a063262
+# [HeadlessRun] seed=42 steps=1000 agents=1001 resources=200 checksum=83882328ae8004d2
 ```
 
 - **Seed:** `-simSeed` replaces the scene’s seed. Without it, the scene’s seed is used.
 - **Steps:** steps run as fast as possible and don’t depend on real time. No step runs before the seed is set.
-- **Checksum:** covers every agent’s exact position, movement, vitals, emotion and random state, in id order. Two runs with the same checksum ended in the same state. The value above changes whenever the simulation’s rules or scene change.
+- **Checksum:** covers every agent’s exact position, movement, vitals, emotion and random state, and every resource’s position and amount, in id order. Two runs with the same checksum ended in the same state. The value above changes whenever the simulation’s rules or scene change.
 - **Exit codes:** 0 for a finished run, 1 for a failure, 2 for bad arguments.
 
 With the Editor open, `unity command build run --target StandaloneLinux64 --output-path Builds/agent-world --confirm true` builds the player. A build also rewrites some files in `Assets/Settings` and `ProjectSettings`; don’t commit those changes.
 
 ## Testing and tooling
 
-All 35 EditMode tests and 5 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+All 40 EditMode tests and 6 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
 
 | Test fixture | Tests | What it covers |
 | --- | --- | --- |
@@ -182,7 +196,8 @@ All 35 EditMode tests and 5 PlayMode tests pass in Unity 6000.7.1f1. The EditMod
 | `SimulationRandomTests` | 4 | Same seed and stream repeat, different seeds or streams differ, zero inputs give a valid state |
 | `AgentRandomSeedingSystemTests` | 3 | Seeding from seed and id, no reseeding of a used stream, no seeding without a config |
 | `AgentSpawnSystemTests` | 7 | Count and unique ids, spawn area, spawning once, waiting for a config, several spawners, repeatable placement that doesn’t depend on population size |
-| `HeadlessRunTests` | 12 | Command-line arguments, exact repeats for a seed, no dependence on how steps are split across frames, checksum changes with seed, steps and population |
+| `HeadlessRunTests` | 13 | Command-line arguments, exact repeats for a seed, no dependence on how steps are split across frames, checksum changes with seed, steps, population and resources |
+| `ResourceSpawnSystemTests` | 4 | Count and unique ids, spawning once, spawn area, placement that depends on the seed but not on the count, placement independent of agents |
 
 Tests of systems create their own `World`, add only the systems under test, and set the time step by hand, so they never depend on the Editor’s world or frame rate.
 
@@ -192,6 +207,7 @@ The PlayMode tests live in the `AgentWorld.Tests.PlayMode` assembly, in one fixt
 | --- | --- |
 | `MainWorld_LoadsWithoutErrors` | The scene loads and runs for 10 frames with no errors logged |
 | `Spawner_CreatesItsPopulationWithUniqueIds` | The scene’s spawner creates every agent in its id range, and no two agents share an id |
+| `ResourceSpawner_CreatesFoodWithUniqueIds` | The scene’s spawner creates its food with unique ids and an amount above zero |
 | `Agents_AreSeededFromConfig` | Every agent’s random state matches the one derived from the config seed and its id |
 | `Agents_MoveAndMetabolizeOverFixedSteps` | After at least 5 fixed steps, an agent has moved within bounds, its hunger is up and its energy is down |
 | `SeededRun_RepeatsExactly` | Two 1,000-step runs of the scene with the same seed end in exactly the same state, and a run with another seed doesn’t |
@@ -223,9 +239,10 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 - **No presentation layer.** Entities Graphics renders the simulation’s own `LocalTransform` directly. Positions change only on fixed steps, so motion can look uneven when the display rate isn’t a multiple of 60 Hz.
 - **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data.
 - **Uniform population.** Every spawned agent has the prefab’s speed, vitals and starting direction. Agents share a narrow strip and can overlap.
+- **Resources are passive.** No agent perceives or eats food yet, and most of it lies outside the strip agents can reach.
 - **Id collisions are possible.** `AgentId` is a 32-bit hash for authored agents, so one could in rare cases match another agent’s id and share its random stream. Nothing checks that spawner id ranges don’t overlap.
 - **Determinism is single-machine.** Results are not verified across machines, operating systems or CPU architectures.
-- **Thin PlayMode coverage.** Five tests cover scene loading, spawning, seeding, basic behaviour and exact repeats. None checks rendering.
+- **Thin PlayMode coverage.** Six tests cover scene loading, spawning, seeding, basic behaviour and exact repeats. None checks rendering.
 
 ### Open questions
 
@@ -255,7 +272,7 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 ### M1 · World, population and headless runs
 
 - [x] Agent spawner that assigns each spawned agent a stable `AgentId`
-- [ ] Resources in the world, such as food, that agents can later perceive and use
+- [x] Resources in the world, such as food, that agents can later perceive and use
 - [ ] Presentation layer that reads simulation state and smooths motion between fixed steps
 - [x] Headless runner that takes a seed and a step count from the command line
 - [x] PlayMode test that runs the scene and checks a seeded run repeats exactly

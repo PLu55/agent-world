@@ -1,0 +1,97 @@
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Mathematics;
+using Unity.Transforms;
+
+namespace AgentWorld
+{
+    // 64-bit FNV-1a checksum of the exact state of every agent and resource.
+    // Each is visited in id order, so entity storage order does not matter.
+    public static class SimulationChecksum
+    {
+        public static ulong Compute(EntityManager em, out int agentCount, out int resourceCount)
+        {
+            ulong hash = 14695981039346656037UL;
+            agentCount = AddAgents(ref hash, em);
+            resourceCount = AddResources(ref hash, em);
+            return hash;
+        }
+
+        static int AddAgents(ref ulong hash, EntityManager em)
+        {
+            using var query = em.CreateEntityQuery(
+                ComponentType.ReadOnly<AgentId>(), ComponentType.ReadOnly<LocalTransform>(),
+                ComponentType.ReadOnly<AgentMovement>(), ComponentType.ReadOnly<AgentVitals>(),
+                ComponentType.ReadOnly<AgentEmotion>(), ComponentType.ReadOnly<AgentRandom>());
+            using var ids = query.ToComponentDataArray<AgentId>(Allocator.Temp);
+            using var transforms = query.ToComponentDataArray<LocalTransform>(Allocator.Temp);
+            using var movements = query.ToComponentDataArray<AgentMovement>(Allocator.Temp);
+            using var vitals = query.ToComponentDataArray<AgentVitals>(Allocator.Temp);
+            using var emotions = query.ToComponentDataArray<AgentEmotion>(Allocator.Temp);
+            using var randoms = query.ToComponentDataArray<AgentRandom>(Allocator.Temp);
+
+            foreach (int i in OrderById(ids.Reinterpret<uint>()))
+            {
+                Add(ref hash, ids[i].Value);
+                Add(ref hash, transforms[i]);
+                Add(ref hash, math.asuint(new float4(
+                    movements[i].Speed, movements[i].Direction, vitals[i].Hunger, vitals[i].Energy)));
+                Add(ref hash, math.asuint(emotions[i].Valence));
+                Add(ref hash, math.asuint(emotions[i].Arousal));
+                Add(ref hash, randoms[i].Value.state);
+            }
+            return ids.Length;
+        }
+
+        static int AddResources(ref ulong hash, EntityManager em)
+        {
+            using var query = em.CreateEntityQuery(
+                ComponentType.ReadOnly<ResourceId>(), ComponentType.ReadOnly<LocalTransform>(),
+                ComponentType.ReadOnly<Resource>());
+            using var ids = query.ToComponentDataArray<ResourceId>(Allocator.Temp);
+            using var transforms = query.ToComponentDataArray<LocalTransform>(Allocator.Temp);
+            using var resources = query.ToComponentDataArray<Resource>(Allocator.Temp);
+
+            foreach (int i in OrderById(ids.Reinterpret<uint>()))
+            {
+                Add(ref hash, ids[i].Value);
+                Add(ref hash, transforms[i]);
+                Add(ref hash, (uint)resources[i].Kind);
+                Add(ref hash, math.asuint(resources[i].Amount));
+            }
+            return ids.Length;
+        }
+
+        static NativeArray<int> OrderById(NativeArray<uint> ids)
+        {
+            // Id in the high half, array index in the low half.
+            using var keys = new NativeList<ulong>(ids.Length, Allocator.Temp);
+            for (int i = 0; i < ids.Length; i++)
+                keys.Add(((ulong)ids[i] << 32) | (uint)i);
+            keys.Sort();
+
+            var order = new NativeArray<int>(ids.Length, Allocator.Temp);
+            for (int i = 0; i < order.Length; i++)
+                order[i] = (int)(keys[i] & 0xFFFFFFFFUL);
+            return order;
+        }
+
+        static void Add(ref ulong hash, in LocalTransform transform)
+        {
+            Add(ref hash, math.asuint(new float4(transform.Position, transform.Scale)));
+            Add(ref hash, math.asuint(transform.Rotation.value));
+        }
+
+        static void Add(ref ulong hash, uint4 value)
+        {
+            for (int i = 0; i < 4; i++)
+                Add(ref hash, value[i]);
+        }
+
+        static void Add(ref ulong hash, uint value)
+        {
+            for (int shift = 0; shift < 32; shift += 8)
+                hash = unchecked((hash ^ ((value >> shift) & 0xFFu)) * 1099511628211UL);
+        }
+    }
+}
