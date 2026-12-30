@@ -22,6 +22,7 @@ namespace AgentWorld.Tests
         EntityManager m_Em;
         EntityQuery m_Agents;
         EntityQuery m_Config;
+        SimulationStepper m_Stepper;
 
         [UnitySetUp]
         public IEnumerator SetUp()
@@ -35,10 +36,7 @@ namespace AgentWorld.Tests
                 typeof(AgentVitals), typeof(LocalTransform));
             m_Config = m_Em.CreateEntityQuery(typeof(SimulationConfig));
 
-            yield return SceneManager.LoadSceneAsync(SceneName, LoadSceneMode.Single);
-            // The agent subscene streams in after the main scene.
-            yield return WaitUntil(() => !m_Agents.IsEmpty && !m_Config.IsEmpty,
-                "agents and SimulationConfig to load");
+            yield return Load();
         }
 
         [UnityTearDown]
@@ -47,6 +45,24 @@ namespace AgentWorld.Tests
             Application.logMessageReceived -= CaptureErrors;
 
             // Unload so that each test starts from freshly loaded agents.
+            yield return Unload();
+            m_Stepper?.Dispose();
+            m_Stepper = null;
+
+            m_Agents.Dispose();
+            m_Config.Dispose();
+        }
+
+        IEnumerator Load()
+        {
+            yield return SceneManager.LoadSceneAsync(SceneName, LoadSceneMode.Single);
+            // The agent subscene streams in after the main scene.
+            yield return WaitUntil(() => !m_Agents.IsEmpty && !m_Config.IsEmpty,
+                "agents and SimulationConfig to load");
+        }
+
+        IEnumerator Unload()
+        {
             var scene = SceneManager.GetSceneByName(SceneName);
             if (scene.isLoaded)
             {
@@ -55,9 +71,6 @@ namespace AgentWorld.Tests
             }
             yield return WaitUntil(() => m_Agents.IsEmpty && m_Config.IsEmpty,
                 "agents and SimulationConfig to unload");
-
-            m_Agents.Dispose();
-            m_Config.Dispose();
         }
 
         [UnityTest]
@@ -68,6 +81,29 @@ namespace AgentWorld.Tests
 
             Assert.That(SceneManager.GetActiveScene().name, Is.EqualTo(SceneName));
             Assert.That(m_Errors, Is.Empty);
+        }
+
+        [UnityTest]
+        public IEnumerator Spawner_CreatesItsPopulationWithUniqueIds()
+        {
+            // The spawner disables itself once it has spawned.
+            using var spawners = new EntityQueryBuilder(Allocator.Temp)
+                .WithAll<AgentSpawner>()
+                .WithOptions(EntityQueryOptions.IgnoreComponentEnabledState)
+                .Build(m_Em);
+            var spawner = spawners.GetSingleton<AgentSpawner>();
+            Assert.That(spawner.Count, Is.GreaterThan(0));
+            yield return WaitUntil(() => m_Agents.CalculateEntityCount() >= spawner.Count,
+                "the population to spawn");
+
+            var ids = new HashSet<uint>();
+            using (var agentIds = m_Agents.ToComponentDataArray<AgentId>(Allocator.Temp))
+            {
+                foreach (var id in agentIds)
+                    Assert.That(ids.Add(id.Value), $"duplicate id {id.Value}");
+            }
+            for (uint i = 0; i < spawner.Count; i++)
+                Assert.That(ids.Contains(spawner.FirstId + i), $"missing id {spawner.FirstId + i}");
         }
 
         [UnityTest]
@@ -109,6 +145,31 @@ namespace AgentWorld.Tests
             Assert.That(position.x,
                 Is.InRange(AgentMovementSystem.MinX, AgentMovementSystem.MaxX));
             Assert.That(vitals.Energy, Is.LessThan(startVitals.Energy));
+        }
+
+        [UnityTest]
+        public IEnumerator SeededRun_RepeatsExactly()
+        {
+            const int steps = 1000;
+            var seeds = new[] { 42u, 42u, 43u };
+            var checksums = new ulong[seeds.Length];
+            for (int i = 0; i < seeds.Length; i++)
+            {
+                // Take over stepping before loading, so no frame advances the agents.
+                yield return Unload();
+                m_Stepper?.Dispose();
+                m_Stepper = new SimulationStepper(World.DefaultGameObjectInjectionWorld);
+                yield return Load();
+
+                m_Config.SetSingleton(new SimulationConfig { Seed = seeds[i] });
+                m_Stepper.Run(steps);
+                checksums[i] = AgentChecksum.Compute(m_Em, out int agents);
+                Assert.That(agents, Is.GreaterThan(1), "the population did not spawn");
+                TestContext.WriteLine($"seed={seeds[i]} steps={steps} agents={agents} checksum={checksums[i]:x16}");
+            }
+
+            Assert.That(checksums[1], Is.EqualTo(checksums[0]), "same seed");
+            Assert.That(checksums[2], Is.Not.EqualTo(checksums[0]), "different seed");
         }
 
         bool AllAgentsSeeded()
