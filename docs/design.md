@@ -6,7 +6,7 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, running on a fixed time step with seeded randomness, covered by 23 EditMode tests and 4 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, running on a fixed time step with seeded randomness, covered by 35 EditMode tests and 4 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
 Design goals, taken from the project’s `AGENTS.md`:
 
@@ -39,6 +39,7 @@ Unity Mathematics is used throughout, through the Entities packages.
 
 - `Assets/Scripts/Simulation/`: the `AgentWorld.Simulation` assembly, holding simulation-wide config and random numbers.
 - `Assets/Scripts/Agents/`: the `AgentWorld.Agents` assembly, split into `Authoring/`, `Components/` and `Systems/`.
+- `Assets/Scripts/Headless/`: the `AgentWorld.Headless` assembly, which runs a built player from the command line without rendering.
 - `Assets/Tests/EditMode/`: the `AgentWorld.Tests.EditMode` test assembly, built only in the Editor.
 - `Assets/Tests/PlayMode/`: the `AgentWorld.Tests.PlayMode` test assembly, which tests the real `MainWorld` scene.
 - `Assets/Scenes/MainWorld.unity`: the only build scene, with its sub-scene `Assets/Scenes/MainWorld/AgentSubScene.unity`.
@@ -52,21 +53,25 @@ Work happens on feature branches merged into `main` through pull requests. The s
 
 ## Architecture
 
-Code is split into two runtime assemblies and two test assemblies with one-way references: tests reference agents and simulation, agents reference simulation, and none reference rendering.
+Code is split into three runtime assemblies and two test assemblies with one-way references: tests and the headless runner reference agents and simulation, agents reference simulation, and none reference rendering.
 
 **Agent code depends on Simulation and Unity ECS, not on rendering.** Arrows point from an assembly to what it references.
 
 ```mermaid
 flowchart TD
-    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 23 EditMode tests<br/>Calls Step functions, runs test worlds"]
+    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 35 EditMode tests<br/>Calls Step functions, runs test worlds"]
     PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>4 PlayMode tests in the real MainWorld<br/>Checks loading, spawning, seeding, behaviour"]
     Agents["<b>AgentWorld.Agents</b><br/>Components: movement, vitals, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: spawning, seeding, metabolism, movement"]
     Simulation["<b>AgentWorld.Simulation</b><br/>SimulationConfig and its authoring<br/>SimulationRandom: seeded streams"]
+    Headless["<b>AgentWorld.Headless</b><br/>Command-line runs without rendering<br/>Exact step counts, result checksum"]
     ECS["<b>Unity ECS packages</b><br/>Entities and Entities.Hybrid<br/>Transforms, Mathematics<br/>Burst, Collections"]
     EditMode --> Agents
     EditMode --> Simulation
+    EditMode --> Headless
     PlayMode --> Agents
     PlayMode --> Simulation
+    Headless --> Agents
+    Headless --> Simulation
     Agents --> Simulation
     Agents --> ECS
     Simulation --> ECS
@@ -148,9 +153,25 @@ Each agent owns an independent random stream. Its starting state comes from the 
 
 The agent baker derives `AgentId` from the authoring object’s `GlobalObjectId`, its identity in the scene file. The id therefore survives rebakes and does not depend on hierarchy order. This only runs in the Editor, where baking happens; agents created at runtime get their ids from their spawner.
 
+### Headless runs
+
+A built player started with `-simSteps` runs exactly that many fixed steps without rendering, prints one result line and quits:
+
+```bash
+./agent-world -batchmode -nographics -logFile - -simSteps 1000 -simSeed 42
+# [HeadlessRun] seed=42 steps=1000 agents=1001 checksum=555915604a063262
+```
+
+- **Seed:** `-simSeed` replaces the scene’s seed. Without it, the scene’s seed is used.
+- **Steps:** steps run as fast as possible and don’t depend on real time. No step runs before the seed is set.
+- **Checksum:** covers every agent’s exact position, movement, vitals, emotion and random state, in id order. Two runs with the same checksum ended in the same state. The value above changes whenever the simulation’s rules or scene change.
+- **Exit codes:** 0 for a finished run, 1 for a failure, 2 for bad arguments.
+
+With the Editor open, `unity command build run --target StandaloneLinux64 --output-path Builds/agent-world --confirm true` builds the player. A build also rewrites some files in `Assets/Settings` and `ProjectSettings`; don’t commit those changes.
+
 ## Testing and tooling
 
-All 23 EditMode tests and 4 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+All 35 EditMode tests and 4 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
 
 | Test fixture | Tests | What it covers |
 | --- | --- | --- |
@@ -160,6 +181,7 @@ All 23 EditMode tests and 4 PlayMode tests pass in Unity 6000.7.1f1. The EditMod
 | `SimulationRandomTests` | 4 | Same seed and stream repeat, different seeds or streams differ, zero inputs give a valid state |
 | `AgentRandomSeedingSystemTests` | 3 | Seeding from seed and id, no reseeding of a used stream, no seeding without a config |
 | `AgentSpawnSystemTests` | 7 | Count and unique ids, spawn area, spawning once, waiting for a config, several spawners, repeatable placement that doesn’t depend on population size |
+| `HeadlessRunTests` | 12 | Command-line arguments, exact repeats for a seed, no dependence on how steps are split across frames, checksum changes with seed, steps and population |
 
 Tests of systems create their own `World`, add only the systems under test, and set the time step by hand, so they never depend on the Editor’s world or frame rate.
 
@@ -197,7 +219,7 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 - **Emotion is static.** `AgentEmotion` is baked but no system reads or updates it.
 - **Random streams are unused.** Seeding works, but no behaviour draws from the streams yet.
 - **No presentation layer.** Entities Graphics renders the simulation’s own `LocalTransform` directly. Positions change only on fixed steps, so motion can look uneven when the display rate isn’t a multiple of 60 Hz.
-- **No headless runner.** There is no entry point for running without rendering, and no way to pass a seed on the command line.
+- **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data.
 - **Uniform population.** Every spawned agent has the prefab’s speed, vitals and starting direction. Agents share a narrow strip and can overlap.
 - **Id collisions are possible.** `AgentId` is a 32-bit hash for authored agents, so one could in rare cases match another agent’s id and share its random stream. Nothing checks that spawner id ranges don’t overlap.
 - **Determinism is single-machine.** Results are not verified across machines, operating systems or CPU architectures.
@@ -233,7 +255,7 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 - [x] Agent spawner that assigns each spawned agent a stable `AgentId`
 - [ ] Resources in the world, such as food, that agents can later perceive and use
 - [ ] Presentation layer that reads simulation state and smooths motion between fixed steps
-- [ ] Headless runner that takes a seed and a step count from the command line
+- [x] Headless runner that takes a seed and a step count from the command line
 - [ ] PlayMode test that runs the scene and checks a seeded run repeats exactly
 - [ ] Decide whether to keep or remove Unity Physics
 

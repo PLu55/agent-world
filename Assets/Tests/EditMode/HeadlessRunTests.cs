@@ -1,0 +1,106 @@
+using System;
+using NUnit.Framework;
+using Unity.Entities;
+using Unity.Mathematics;
+using Unity.Transforms;
+
+namespace AgentWorld.Tests
+{
+    public class HeadlessRunTests
+    {
+        [Test]
+        public void Options_WithoutArguments_DoNotStartARun()
+        {
+            Assert.That(HeadlessOptions.TryParse(new[] { "player", "-batchmode" }, out _), Is.False);
+        }
+
+        [Test]
+        public void Options_ReadStepsAndSeed()
+        {
+            var args = new[] { "player", "-simSteps", "1000", "-batchmode", "-simSeed", "4294967295" };
+
+            Assert.That(HeadlessOptions.TryParse(args, out var options), Is.True);
+            Assert.That(options.Steps, Is.EqualTo(1000));
+            Assert.That(options.Seed, Is.EqualTo(uint.MaxValue));
+        }
+
+        [Test]
+        public void Options_WithoutSeed_KeepSceneSeed()
+        {
+            Assert.That(HeadlessOptions.TryParse(new[] { "-simSteps", "5" }, out var options), Is.True);
+            Assert.That(options.Seed, Is.Null);
+        }
+
+        [TestCase("-simSteps")]
+        [TestCase("-simSteps", "0")]
+        [TestCase("-simSteps", "-5")]
+        [TestCase("-simSteps", "many")]
+        [TestCase("-simSeed", "1")]
+        [TestCase("-simSteps", "5", "-simSeed", "-1")]
+        public void Options_RejectBadArguments(params string[] args)
+        {
+            Assert.Throws<ArgumentException>(() => HeadlessOptions.TryParse(args, out _));
+        }
+
+        // Runs a spawned population and returns its checksum.
+        static ulong Simulate(uint seed, int[] runs, int count = 50)
+        {
+            using var world = new World("HeadlessRunTestWorld");
+            var agents = world.CreateSystemManaged<AgentSimulationSystemGroup>();
+            agents.AddSystemToUpdateList(world.CreateSystem<AgentSpawnSystem>());
+            agents.AddSystemToUpdateList(world.CreateSystem<AgentRandomSeedingSystem>());
+            agents.AddSystemToUpdateList(world.CreateSystem<AgentMetabolismSystem>());
+            agents.AddSystemToUpdateList(world.CreateSystem<AgentMovementSystem>());
+            var fixedStep = world.CreateSystemManaged<FixedStepSimulationSystemGroup>();
+            fixedStep.AddSystemToUpdateList(agents);
+            fixedStep.SortSystems();
+
+            var em = world.EntityManager;
+            em.CreateSingleton(new SimulationConfig { Seed = seed });
+            var prefab = em.CreateEntity(typeof(Prefab), typeof(AgentId), typeof(AgentRandom), typeof(AgentEmotion));
+            em.AddComponentData(prefab, LocalTransform.Identity);
+            em.AddComponentData(prefab, new AgentMovement { Speed = 1.7f, Direction = 1f });
+            em.AddComponentData(prefab, new AgentVitals { Energy = 1f });
+            em.AddComponentData(em.CreateEntity(), new AgentSpawner
+            {
+                Prefab = prefab, Count = count, FirstId = 1u, HalfExtents = new float2(4f, 90f)
+            });
+
+            var stepper = new SimulationStepper(world);
+            int total = 0;
+            foreach (int steps in runs)
+            {
+                stepper.Run(steps);
+                fixedStep.Update(); // a frame update must not advance the simulation
+                total += steps;
+            }
+            Assert.That(stepper.StepsDone, Is.EqualTo(total));
+
+            ulong checksum = AgentChecksum.Compute(em, out int agentCount);
+            Assert.That(agentCount, Is.EqualTo(count));
+            return checksum;
+        }
+
+        [Test]
+        public void Run_RepeatsExactlyForSameSeed()
+        {
+            Assert.That(Simulate(42u, new[] { 1000 }), Is.EqualTo(Simulate(42u, new[] { 1000 })));
+        }
+
+        [Test]
+        public void Run_DoesNotDependOnHowStepsAreSplitAcrossFrames()
+        {
+            Assert.That(Simulate(42u, new[] { 1, 99, 150 }), Is.EqualTo(Simulate(42u, new[] { 250 })));
+        }
+
+        [Test]
+        public void Checksum_ChangesWithSeedStepsAndPopulation()
+        {
+            ulong reference = Simulate(42u, new[] { 100 });
+
+            Assert.That(Simulate(43u, new[] { 100 }), Is.Not.EqualTo(reference));
+            Assert.That(Simulate(42u, new[] { 101 }), Is.Not.EqualTo(reference));
+            Assert.That(Simulate(42u, new[] { 100 }, count: 51), Is.Not.EqualTo(reference));
+        }
+    }
+}
