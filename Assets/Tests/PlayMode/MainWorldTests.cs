@@ -1,0 +1,142 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using NUnit.Framework;
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Transforms;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace AgentWorld.Tests
+{
+    // Integration tests against the real MainWorld scene and its baked agents.
+    public class MainWorldTests
+    {
+        const string SceneName = "MainWorld";
+        const float TimeoutSeconds = 30f;
+        const int FixedSteps = 5;
+
+        readonly List<string> m_Errors = new List<string>();
+        EntityManager m_Em;
+        EntityQuery m_Agents;
+        EntityQuery m_Config;
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            m_Errors.Clear();
+            Application.logMessageReceived += CaptureErrors;
+
+            m_Em = World.DefaultGameObjectInjectionWorld.EntityManager;
+            m_Agents = m_Em.CreateEntityQuery(
+                typeof(AgentId), typeof(AgentRandom), typeof(AgentMovement),
+                typeof(AgentVitals), typeof(LocalTransform));
+            m_Config = m_Em.CreateEntityQuery(typeof(SimulationConfig));
+
+            yield return SceneManager.LoadSceneAsync(SceneName, LoadSceneMode.Single);
+            // The agent subscene streams in after the main scene.
+            yield return WaitUntil(() => !m_Agents.IsEmpty && !m_Config.IsEmpty,
+                "agents and SimulationConfig to load");
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            Application.logMessageReceived -= CaptureErrors;
+
+            // Unload so that each test starts from freshly loaded agents.
+            var scene = SceneManager.GetSceneByName(SceneName);
+            if (scene.isLoaded)
+            {
+                SceneManager.SetActiveScene(SceneManager.CreateScene("Empty_" + Guid.NewGuid()));
+                yield return SceneManager.UnloadSceneAsync(scene);
+            }
+            yield return WaitUntil(() => m_Agents.IsEmpty && m_Config.IsEmpty,
+                "agents and SimulationConfig to unload");
+
+            m_Agents.Dispose();
+            m_Config.Dispose();
+        }
+
+        [UnityTest]
+        public IEnumerator MainWorld_LoadsWithoutErrors()
+        {
+            for (int i = 0; i < 10; i++)
+                yield return null;
+
+            Assert.That(SceneManager.GetActiveScene().name, Is.EqualTo(SceneName));
+            Assert.That(m_Errors, Is.Empty);
+        }
+
+        [UnityTest]
+        public IEnumerator Agents_AreSeededFromConfig()
+        {
+            yield return WaitUntil(AllAgentsSeeded, "agents to be seeded");
+
+            uint seed = m_Config.GetSingleton<SimulationConfig>().Seed;
+            using var ids = m_Agents.ToComponentDataArray<AgentId>(Allocator.Temp);
+            using var rngs = m_Agents.ToComponentDataArray<AgentRandom>(Allocator.Temp);
+            for (int i = 0; i < ids.Length; i++)
+            {
+                // Holds while no system draws from the agent streams.
+                Assert.That(rngs[i].Value.state,
+                    Is.EqualTo(SimulationRandom.Create(seed, ids[i].Value).state));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Agents_MoveAndMetabolizeOverFixedSteps()
+        {
+            Entity agent;
+            using (var entities = m_Agents.ToEntityArray(Allocator.Temp))
+                agent = entities[0];
+            var startPosition = m_Em.GetComponentData<LocalTransform>(agent).Position;
+            var startVitals = m_Em.GetComponentData<AgentVitals>(agent);
+
+            float timestep = World.DefaultGameObjectInjectionWorld
+                .GetExistingSystemManaged<FixedStepSimulationSystemGroup>().Timestep;
+            // Half a step of slack absorbs floating-point rounding.
+            float minHungerGain = AgentMetabolismSystem.HungerRate * timestep * (FixedSteps - 0.5f);
+            yield return WaitUntil(
+                () => m_Em.GetComponentData<AgentVitals>(agent).Hunger - startVitals.Hunger >= minHungerGain,
+                $"hunger to rise over {FixedSteps} fixed steps");
+
+            var position = m_Em.GetComponentData<LocalTransform>(agent).Position;
+            var vitals = m_Em.GetComponentData<AgentVitals>(agent);
+            Assert.That(position.x, Is.Not.EqualTo(startPosition.x).Within(1e-4f));
+            Assert.That(position.x,
+                Is.InRange(AgentMovementSystem.MinX, AgentMovementSystem.MaxX));
+            Assert.That(vitals.Energy, Is.LessThan(startVitals.Energy));
+        }
+
+        bool AllAgentsSeeded()
+        {
+            using var rngs = m_Agents.ToComponentDataArray<AgentRandom>(Allocator.Temp);
+            foreach (var rng in rngs)
+            {
+                if (rng.Value.state == 0u)
+                    return false;
+            }
+            return rngs.Length > 0;
+        }
+
+        void CaptureErrors(string message, string stackTrace, LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+                m_Errors.Add(message);
+        }
+
+        static IEnumerator WaitUntil(Func<bool> condition, string description)
+        {
+            float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
+            while (!condition())
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail($"Timed out waiting for {description}.");
+                yield return null;
+            }
+        }
+    }
+}
