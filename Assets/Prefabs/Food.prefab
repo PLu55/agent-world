@@ -105,3 +105,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: AgentWorld.Environment::AgentWorld.ResourceAuthoring
   Kind: 0
   Amount: 1
+  GrowthRate: 0.2

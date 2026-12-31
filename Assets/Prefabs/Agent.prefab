@@ -222,13 +222,21 @@ MonoBehaviour:
   Speed: 1
   Hunger: 0
   Energy: 0.8
+  Integrity: 1
   EnergyStore: 0.5
   ExpectedHunger: 0
   ExpectedEnergy: 0.8
+  ExpectedIntegrity: 1
   HungerWeight: 1
   EnergyWeight: 1
+  IntegrityWeight: 5
   HungerNoise: 0.05
   EnergyNoise: 0.05
+  IntegrityNoise: 0.05
+  PerceptionRange: 10
+  FieldOfView: 200
+  AttentionPerKind: 4
+  PositionNoise: 0.05
 --- !u!1 &4266426542183363777
 GameObject:
   m_ObjectHideFlags: 0

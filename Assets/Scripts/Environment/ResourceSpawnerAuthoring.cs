@@ -7,7 +7,7 @@ namespace AgentWorld
     public class ResourceSpawnerAuthoring : MonoBehaviour
     {
         public ResourceAuthoring Prefab;
-        [Min(0)] public int Count = 200;
+        [Min(0)] public int Count = 300;
         [Tooltip("Id of the first resource. Give each spawner a range that does not overlap another's.")]
         [Min(1)] public uint FirstId = 1;
         [Tooltip("Half size of the spawn area on the ground plane (X, Z).")]

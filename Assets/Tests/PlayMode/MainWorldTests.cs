@@ -45,6 +45,8 @@ namespace AgentWorld.Tests
         {
             Application.logMessageReceived -= CaptureErrors;
 
+            SetDeciding(true);
+
             // Unload so that each test starts from freshly loaded agents.
             yield return Unload();
             m_Stepper?.Dispose();
@@ -140,8 +142,8 @@ namespace AgentWorld.Tests
             using var ids = m_Agents.ToComponentDataArray<AgentId>(Allocator.Temp);
             using var rngs = m_Agents.ToComponentDataArray<AgentRandom>(Allocator.Temp);
 
-            // Every agent draws the same amount per step, for its body signals
-            // and its perception, so all streams are the same number of draws from their
+            // Every agent draws the same amount per step, for its body signals,
+            // perception and choices, so all streams are the same number of draws from their
             // seeds. Find that number from the first agent, then check them all.
             const int maxSteps = 100000;
             int steps = 0;
@@ -164,6 +166,7 @@ namespace AgentWorld.Tests
         {
             stream.NextFloat4();
             stream.NextUInt();
+            stream.NextFloat();
         }
 
         [UnityTest]
@@ -214,12 +217,14 @@ namespace AgentWorld.Tests
             yield return WaitUntil(
                 () => m_Em.GetComponentData<AgentBody>(agent).Hunger - startBody.Hunger >= minHungerGain,
                 $"hunger to rise over {FixedSteps} fixed steps");
+            // Agents rest at times, so any movement will do.
+            yield return WaitUntil(
+                () => math.distance(m_Em.GetComponentData<LocalTransform>(agent).Position, startPosition) > 1e-4f,
+                "the agent to walk");
 
             var position = m_Em.GetComponentData<LocalTransform>(agent).Position;
             var body = m_Em.GetComponentData<AgentBody>(agent);
-            Assert.That(position.x, Is.Not.EqualTo(startPosition.x).Within(1e-4f));
-            Assert.That(position.x,
-                Is.InRange(AgentMovementSystem.MinX, AgentMovementSystem.MaxX));
+            Assert.That(math.cmax(math.abs(position.xz)), Is.LessThanOrEqualTo(AgentMovementSystem.WorldHalfSize));
             // A reflex may move energy out of the store, but metabolism uses it up.
             Assert.That(body.Energy + body.EnergyStore, Is.LessThan(startBody.Energy + startBody.EnergyStore));
         }
@@ -233,14 +238,16 @@ namespace AgentWorld.Tests
             for (int i = 0; i < 10; i++) // let the first fixed steps pass
                 yield return null;
 
-            // An agent with room to move, so that it does not turn during the test.
+            // Without new decisions, walking agents go straight on.
+            SetDeciding(false);
             var agent = Entity.Null;
             using (var entities = smoothed.ToEntityArray(Allocator.Temp))
             {
                 foreach (var entity in entities)
                 {
-                    float x = m_Em.GetComponentData<LocalTransform>(entity).Position.x;
-                    if (m_Em.GetComponentData<AgentMovement>(entity).Direction * x < 0f)
+                    float2 place = m_Em.GetComponentData<LocalTransform>(entity).Position.xz;
+                    if (math.any(m_Em.GetComponentData<AgentMovement>(entity).Direction != 0f)
+                        && math.cmax(math.abs(place)) < 80f)
                         agent = entity;
                 }
             }
@@ -254,18 +261,18 @@ namespace AgentWorld.Tests
             double drawnTime = world.Time.ElapsedTime;
             yield return null;
             double startTime = drawnTime;
-            float startX = m_Em.GetComponentData<LocalToWorld>(agent).Position.x;
+            float2 start = m_Em.GetComponentData<LocalToWorld>(agent).Position.xz;
             int unevenSteps = 0;
             for (int frame = 0; frame < 30; frame++)
             {
                 drawnTime = world.Time.ElapsedTime;
                 yield return null;
-                float expected = movement.Direction * movement.Speed * (float)(drawnTime - startTime);
-                float moved = m_Em.GetComponentData<LocalToWorld>(agent).Position.x - startX;
-                Assert.That(moved, Is.EqualTo(expected).Within(1e-4f), $"frame {frame}");
+                float2 expected = movement.Direction * movement.Speed * (float)(drawnTime - startTime);
+                float2 moved = m_Em.GetComponentData<LocalToWorld>(agent).Position.xz - start;
+                Assert.That(math.distance(moved, expected), Is.LessThan(2e-4f), $"frame {frame}");
 
-                float simulated = m_Em.GetComponentData<LocalTransform>(agent).Position.x - startX;
-                if (math.abs(simulated - moved) > 1e-3f)
+                float2 simulated = m_Em.GetComponentData<LocalTransform>(agent).Position.xz - start;
+                if (math.distance(simulated, moved) > 1e-3f)
                     unevenSteps++;
             }
             Assert.That(unevenSteps, Is.GreaterThan(0), "nothing was smoothed");
@@ -295,6 +302,12 @@ namespace AgentWorld.Tests
 
             Assert.That(checksums[1], Is.EqualTo(checksums[0]), "same seed");
             Assert.That(checksums[2], Is.Not.EqualTo(checksums[0]), "different seed");
+        }
+
+        static void SetDeciding(bool enabled)
+        {
+            var world = World.DefaultGameObjectInjectionWorld;
+            world.Unmanaged.ResolveSystemStateRef(world.GetExistingSystem<AgentActionSystem>()).Enabled = enabled;
         }
 
         bool AllAgentsSeeded()

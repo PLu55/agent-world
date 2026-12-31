@@ -193,8 +193,7 @@ namespace AgentWorld.Tests
 
             // Look away.
             var transform = m_Em.GetComponentData<LocalTransform>(agent);
-            m_Em.SetComponentData(agent, new AgentMovement { Direction = -1f });
-            transform.Rotation = AgentMovementSystem.Facing(-1f);
+            transform.Rotation = AgentMovementSystem.Facing(new float2(-1f, 0f));
             m_Em.SetComponentData(agent, transform);
 
             step = AgentTestWorld.Run(m_World, 60, step);
@@ -205,6 +204,59 @@ namespace AgentWorld.Tests
             var left = Beliefs(agent).Single();
             Assert.That(left.Kind, Is.EqualTo(PerceptKind.Food), "forgets the agent, which may have moved");
             Assert.That(left.Position, Is.EqualTo(remembered));
+        }
+
+        [Test]
+        public void WorldBeliefs_AboutThingsThatVanishInPlainView_AreDropped()
+        {
+            var agent = AgentTestWorld.AddAgent(m_Em, 1u);
+            var seen = AgentTestWorld.AddFood(m_Em, 1u, new float2(4f, 0f));
+            AgentTestWorld.AddFood(m_Em, 2u, new float2(4f, 2f));
+            int step = AgentTestWorld.Run(m_World, 60);
+            var behind = new AgentWorldBelief
+            {
+                Id = 3u, Kind = PerceptKind.Food, Position = new float2(-4f, 0f), Variance = 0.01f
+            };
+            m_Em.GetBuffer<AgentWorldBelief>(agent).Add(behind);
+
+            m_Em.DestroyEntity(seen);
+            AgentTestWorld.Run(m_World, 1, step);
+
+            Assert.That(Beliefs(agent).Select(b => b.Id), Is.EquivalentTo(new[] { 2u, 3u }),
+                "keeps what it still sees and what it can't check");
+        }
+
+        [Test]
+        public void WorldBeliefs_KeepThingsHiddenBehindTheLimitOfAttention()
+        {
+            var agent = AgentTestWorld.AddAgent(m_Em, 1u);
+            AgentTestWorld.AddFood(m_Em, 9u, new float2(8f, 0f));
+            int step = AgentTestWorld.Run(m_World, 60);
+            for (uint id = 1; id <= 4; id++)
+                AgentTestWorld.AddFood(m_Em, id, new float2(2f, 0.2f * id));
+
+            AgentTestWorld.Run(m_World, 60, step);
+
+            Assert.That(SeenIds(agent, PerceptKind.Food), Has.No.Member(9u));
+            Assert.That(Beliefs(agent).Select(b => b.Id), Has.Member(9u));
+        }
+
+        [Test]
+        public void PlaceBeliefs_KnowWhatWasInViewAndGoOutOfDate()
+        {
+            var agent = AgentTestWorld.AddAgent(m_Em, 1u); // faces +X
+            AgentTestWorld.Run(m_World, 1);
+            var places = m_Em.GetBuffer<AgentPlaceBelief>(agent, true);
+
+            float Unknown(float x, float time)
+            {
+                int2 cell = AgentPlaceBelief.CellOf(new float2(x, 5f));
+                return places[cell.y * AgentPlaceBelief.CellsPerSide + cell.x].Uncertainty(time);
+            }
+
+            Assert.That(Unknown(5f, AgentTestWorld.Dt), Is.EqualTo(0f).Within(1e-3f), "in view");
+            Assert.That(Unknown(-5f, AgentTestWorld.Dt), Is.EqualTo(1f).Within(1e-3f), "behind");
+            Assert.That(Unknown(5f, AgentPlaceBelief.OutdatedTime), Is.EqualTo(1f - math.exp(-1f)).Within(1e-3f));
         }
 
         [Test]

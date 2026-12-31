@@ -20,7 +20,7 @@ namespace AgentWorld
         [Range(0f, 1f)] public float ExpectedIntegrity = 1f;
         [Min(0f)] public float HungerWeight = 1f;
         [Min(0f)] public float EnergyWeight = 1f;
-        [Min(0f)] public float IntegrityWeight = 2f;
+        [Min(0f)] public float IntegrityWeight = 5f;
 
         [Header("Body signals (standard deviation of the noise)")]
         [Min(MinNoise)] public float HungerNoise = 0.05f;
@@ -51,8 +51,9 @@ namespace AgentWorld
                 AddComponent(entity, new AgentMovement
                 {
                     Speed = math.max(0f, authoring.Speed),
-                    Direction = 1f
+                    Direction = 0f
                 });
+                AddComponent(entity, new AgentAction());
                 AddComponent(entity, new AgentBody
                 {
                     Hunger = math.saturate(authoring.Hunger),
@@ -66,6 +67,7 @@ namespace AgentWorld
                 AddComponent(entity, new AgentBodyExpectation
                 {
                     Value = expected,
+                    Baseline = expected,
                     Weight = math.max(0f, new float3(
                         authoring.HungerWeight, authoring.EnergyWeight, authoring.IntegrityWeight))
                 });
@@ -95,6 +97,7 @@ namespace AgentWorld
                 });
                 AddBuffer<AgentPercept>(entity);
                 AddBuffer<AgentWorldBelief>(entity);
+                AgentPlaceBelief.Initialize(AddBuffer<AgentPlaceBelief>(entity));
                 AddComponent(entity, new AgentId { Value = AuthoringId.Get(authoring.gameObject) });
                 AddComponent(entity, new AgentRandom()); // seeded at runtime
             }

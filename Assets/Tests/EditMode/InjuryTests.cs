@@ -32,7 +32,7 @@ namespace AgentWorld.Tests
         void MoveAgent(float x)
         {
             m_Em.SetComponentData(m_Agent, LocalTransform.FromPositionRotation(
-                new float3(x, 1f, 0f), AgentMovementSystem.Facing(1f)));
+                new float3(x, 1f, 0f), AgentMovementSystem.Facing(new float2(1f, 0f))));
         }
 
         [TestCase(1.4f, true)]

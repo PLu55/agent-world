@@ -5,54 +5,44 @@ using Unity.Transforms;
 
 namespace AgentWorld
 {
+    // Walks agents in the direction their action chose.
     [BurstCompile]
     [UpdateInGroup(typeof(AgentSimulationSystemGroup))]
     [UpdateAfter(typeof(AgentMetabolismSystem))]
     public partial struct AgentMovementSystem : ISystem
     {
-        public const float MinX = -4f;
-        public const float MaxX = 4f;
+        // Agents stay on the ground, inside a square around the origin.
+        public const float WorldHalfSize = 95f;
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
             float dt = SystemAPI.Time.DeltaTime;
-
             foreach (var (transform, movement) in
-                SystemAPI.Query<RefRW<LocalTransform>, RefRW<AgentMovement>>())
+                SystemAPI.Query<RefRW<LocalTransform>, RefRO<AgentMovement>>())
             {
-                float3 pos = transform.ValueRO.Position;
                 var m = movement.ValueRO;
-                Step(ref pos, ref m, dt);
-                transform.ValueRW.Position = pos;
+                if (m.Speed <= 0f || math.all(m.Direction == 0f))
+                    continue; // keeps facing the same way
+                transform.ValueRW.Position = Step(transform.ValueRO.Position, m, dt);
                 transform.ValueRW.Rotation = Facing(m.Direction);
-                movement.ValueRW = m;
             }
         }
 
-        // Turns the agent's forward (+Z) side towards its direction along X.
-        // Written out rather than computed, so it is exact on every platform.
-        public static quaternion Facing(float direction)
+        // Turns the agent's forward (+Z) side towards an XZ unit vector. Uses
+        // only square roots and divisions, which are exact on every platform.
+        public static quaternion Facing(float2 direction)
         {
-            const float halfSqrt2 = 0.70710678f; // sin and cos of 45 degrees, half the turn
-            return new quaternion(0f, direction < 0f ? -halfSqrt2 : halfSqrt2, 0f, halfSqrt2);
+            float cos = math.sqrt(math.max(0f, 0.5f * (1f + direction.y))); // of half the turn
+            float sin = math.sqrt(math.max(0f, 0.5f * (1f - direction.y)));
+            return new quaternion(0f, direction.x < 0f ? -sin : sin, 0f, cos);
         }
 
-        // Moves along X and reverses direction at the bounds.
-        public static void Step(ref float3 pos, ref AgentMovement m, float dt)
+        public static float3 Step(float3 position, in AgentMovement movement, float dt)
         {
-            pos.x += m.Direction * m.Speed * dt;
-
-            if (pos.x >= MaxX)
-            {
-                pos.x = MaxX;
-                m.Direction = -1f;
-            }
-            else if (pos.x <= MinX)
-            {
-                pos.x = MinX;
-                m.Direction = 1f;
-            }
+            position.xz = math.clamp(
+                position.xz + movement.Direction * movement.Speed * dt, -WorldHalfSize, WorldHalfSize);
+            return position;
         }
     }
 }

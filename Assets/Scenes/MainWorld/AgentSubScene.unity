@@ -151,7 +151,7 @@ MonoBehaviour:
   Prefab: {fileID: 1889525648024631617, guid: 77624d642c89b9aa99a573a3a95cc2b0, type: 3}
   Count: 1000
   FirstId: 1
-  HalfExtents: {x: 4, y: 90}
+  HalfExtents: {x: 90, y: 90}
 --- !u!4 &891911561
 Transform:
   m_ObjectHideFlags: 0
@@ -242,9 +242,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: AgentWorld.Environment::AgentWorld.DangerSpawnerAuthoring
   Prefab: {fileID: 1530543059381237544, guid: cb957daa9cc070ecf8c18c9efd790c22, type: 3}
-  Count: 12
+  Count: 40
   FirstId: 1
-  HalfExtents: {x: 4, y: 90}
+  HalfExtents: {x: 90, y: 90}
 --- !u!4 &1949288149
 Transform:
   m_ObjectHideFlags: 0
@@ -290,7 +290,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: AgentWorld.Environment::AgentWorld.ResourceSpawnerAuthoring
   Prefab: {fileID: 8868451844806942235, guid: 03d004e69487cd6d3a674dedc29db512, type: 3}
-  Count: 200
+  Count: 300
   FirstId: 1
   HalfExtents: {x: 90, y: 90}
 --- !u!4 &2134520783

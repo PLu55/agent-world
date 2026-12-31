@@ -13,7 +13,7 @@ namespace AgentWorld.Tests
 
         public static readonly AgentBodyExpectation Expected = new AgentBodyExpectation
         {
-            Value = new float3(0f, 0.8f, 1f), Weight = new float3(1f, 1f, 2f)
+            Value = new float3(0f, 0.8f, 1f), Baseline = new float3(0f, 0.8f, 1f), Weight = new float3(1f, 1f, 5f)
         };
 
         public static AgentSimulationSystemGroup AddAgentSystems(World world)
@@ -30,16 +30,21 @@ namespace AgentWorld.Tests
             group.AddSystemToUpdateList(world.CreateSystem<AgentWorldBeliefSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentBodyBeliefSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentAffectSystem>());
+            group.AddSystemToUpdateList(world.CreateSystem<AgentActionSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentMovementSystem>());
+            group.AddSystemToUpdateList(world.CreateSystem<AgentEatingSystem>());
             group.SortSystems();
             return group;
         }
 
-        public static World Create(uint seed = 7u)
+        // Unless they act, agents stay where the test puts them.
+        public static World Create(uint seed = 7u, bool acting = false)
         {
             var world = new World("AgentTestWorld");
             AddAgentSystems(world);
             world.EntityManager.CreateSingleton(new SimulationConfig { Seed = seed });
+            if (!acting)
+                Disable<AgentActionSystem>(world);
             return world;
         }
 
@@ -65,11 +70,12 @@ namespace AgentWorld.Tests
         public static Entity AddAgent(EntityManager em, uint id, float2 position = default)
         {
             var agent = em.CreateEntity(typeof(AgentRandom), typeof(AgentEmotion),
-                typeof(AgentPercept), typeof(AgentWorldBelief));
+                typeof(AgentPercept), typeof(AgentWorldBelief), typeof(AgentPlaceBelief), typeof(AgentAction));
+            AgentPlaceBelief.Initialize(em.GetBuffer<AgentPlaceBelief>(agent));
             em.AddComponentData(agent, new AgentId { Value = id });
             em.AddComponentData(agent, LocalTransform.FromPositionRotation(
-                new float3(position.x, 1f, position.y), AgentMovementSystem.Facing(1f)));
-            em.AddComponentData(agent, new AgentMovement { Direction = 1f });
+                new float3(position.x, 1f, position.y), AgentMovementSystem.Facing(new float2(1f, 0f))));
+            em.AddComponentData(agent, new AgentMovement());
             em.AddComponentData(agent, new AgentBody { Energy = 0.8f, Integrity = 1f, EnergyStore = 0.5f });
             em.AddComponentData(agent, new AgentBodySignals { NoiseSd = NoiseSd });
             em.AddComponentData(agent, Expected);
@@ -89,7 +95,7 @@ namespace AgentWorld.Tests
         {
             var food = em.CreateEntity();
             em.AddComponentData(food, new ResourceId { Value = id });
-            em.AddComponentData(food, new Resource { Kind = ResourceKind.Food, Amount = 1f });
+            em.AddComponentData(food, new Resource { Kind = ResourceKind.Food, Amount = 1f, Capacity = 1f });
             em.AddComponentData(food, LocalTransform.FromPosition(position.x, 0f, position.y));
             return food;
         }

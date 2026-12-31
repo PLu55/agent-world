@@ -39,7 +39,8 @@ namespace AgentWorld.Tests
         {
             var entity = em.CreateEntity();
             em.AddComponentData(entity, LocalTransform.Identity);
-            em.AddComponentData(entity, new AgentMovement { Speed = speed, Direction = 1f });
+            em.AddComponentData(entity, new AgentMovement { Speed = speed, Direction = new float2(1f, 0f) });
+            em.AddComponentData(entity, new AgentAction());
             em.AddComponentData(entity, new AgentBody { Hunger = 0f, Energy = 1f });
             return entity;
         }
@@ -65,7 +66,8 @@ namespace AgentWorld.Tests
             var body = em.GetComponentData<AgentBody>(agent);
             Assert.That(pos.x, Is.EqualTo(1f).Within(1e-4f));
             Assert.That(body.Hunger, Is.EqualTo(AgentMetabolismSystem.HungerRate).Within(1e-5f));
-            Assert.That(body.Energy, Is.EqualTo(1f - AgentMetabolismSystem.EnergyDecay).Within(1e-5f));
+            Assert.That(body.Energy, Is.EqualTo(
+                1f - AgentMetabolismSystem.EnergyDecay - AgentMetabolismSystem.WalkingCost).Within(1e-5f));
         }
 
         [Test]

@@ -101,6 +101,7 @@ namespace AgentWorld
                         Kind = seen.Entry.Kind,
                         Position = seen.Entry.Position + sd * SimulationRandom.NextGaussian4(ref noise).xy,
                         Radius = seen.Entry.Radius,
+                        Amount = seen.Entry.Amount,
                         Variance = sd * sd
                     });
                 }

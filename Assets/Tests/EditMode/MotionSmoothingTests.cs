@@ -25,7 +25,7 @@ namespace AgentWorld.Tests
             m_Smoothing = m_World.CreateSystem<MotionSmoothingSystem>();
             m_Agent = m_Em.CreateEntity(typeof(LocalToWorld));
             m_Em.AddComponentData(m_Agent, LocalTransform.FromPosition(0f, 1f, 2f));
-            m_Em.AddComponentData(m_Agent, new AgentMovement { Speed = 6f, Direction = 1f });
+            m_Em.AddComponentData(m_Agent, new AgentMovement { Speed = 6f, Direction = new float2(1f, 0f) });
         }
 
         [TearDown]
@@ -103,7 +103,7 @@ namespace AgentWorld.Tests
             FixedStep(2);
 
             float3 body = Draw(2.5 * Step);
-            float3 turned = math.rotate(AgentMovementSystem.Facing(1f), offset);
+            float3 turned = math.rotate(AgentMovementSystem.Facing(new float2(1f, 0f)), offset);
 
             var drawn = m_Em.GetComponentData<LocalToWorld>(eye);
             Assert.That(math.distance(drawn.Position, body + turned), Is.LessThan(1e-5f));
