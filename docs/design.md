@@ -6,7 +6,7 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 300 food items and 40 dangers, running on a fixed time step with seeded randomness, covered by 118 EditMode tests and 8 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 1,300 food items and 180 dangers, running on a fixed time step with seeded randomness, covered by 118 EditMode tests and 8 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
 The cognitive model follows Anil Seth and Karl Friston’s theory of active interoceptive inference: emotions come from an agent’s predictions and interpretations of its own body. The body, its signals, beliefs about it, emotion, perception, beliefs about the world and action are built. Learning is planned.
 
@@ -156,17 +156,17 @@ An `AgentSpawner` component creates a population from the `Agent` prefab on the 
 
 - **Ids:** agents are numbered consecutively from the first id. Each spawner needs its own id range.
 - **Placement:** each agent gets a random position on the ground plane, derived from the seed and its id. Changing the population size therefore doesn’t move the other agents. Placement uses its own random stream, so the agent’s behaviour stream is untouched.
-- **Area:** 180 × 180 units by default. Agents can walk anywhere within 95 units of the centre in X and Z.
+- **Area:** 380 × 380 units by default. Agents can walk anywhere within 195 units of the centre in X and Z. The ground is 500 × 500 units, so a border around them stays empty.
 
 ### Resources
 
 A `Resource` has a kind, an amount, a capacity and a growth rate. Food is the only kind so far. Each resource also has a `ResourceId`, which is separate from agent ids.
 
-A `ResourceSpawner` places resources the same way agents are placed: once, from the seed and each id, using its own random positions. `MainWorld` spawns 300 food items of 1 unit each over 180 × 180 units. Each agent eats up to 0.2 units per second, and each item grows back by 0.2 units per second until it is full.
+A `ResourceSpawner` places resources the same way agents are placed: once, from the seed and each id, using its own random positions. `MainWorld` spawns 1,300 food items of 1 unit each over 380 × 380 units. Each agent eats up to 0.2 units per second, and each item grows back by 0.2 units per second until it is full.
 
 ### Dangers
 
-A `Danger` has a radius and a harm rate, and its own `DangerId`. Agents inside the radius lose integrity. `MainWorld` spawns 40 of them, as red discs, over the same area as the food. Each has a radius of 1.5 units and takes 0.1 integrity per second. Dangers don’t move.
+A `Danger` has a radius and a harm rate, and its own `DangerId`. Agents inside the radius lose integrity. `MainWorld` spawns 180 of them, as red discs, over the same area as the food. Each has a radius of 1.5 units and takes 0.1 integrity per second. Dangers don’t move.
 
 ### Update order
 
@@ -217,7 +217,7 @@ A built player started with `-simSteps` runs exactly that many fixed steps witho
 
 ```bash
 ./agent-world -batchmode -nographics -logFile - -simSteps 1000 -simSeed 42
-# [HeadlessRun] seed=42 steps=1000 agents=1001 resources=300 checksum=070b849ef7580a89
+# [HeadlessRun] seed=42 steps=1000 agents=1001 resources=1300 checksum=a5db4eab790690a8
 ```
 
 - **Seed:** `-simSeed` replaces the scene’s seed. Without it, the scene’s seed is used.
@@ -357,7 +357,7 @@ G(a) = \frac{1}{T + T_e}\left(\sum_{t=1}^{T} D_t(a) + T_e\,D_T(a)\right) - \beta
 | Preference for the current action, ln *E* | 3 |
 | Eating | 0.2 units per second within 1 unit; 1 unit removes all hunger and stores 0.5 energy |
 
-In a 15-minute run of `MainWorld`, average hunger was about 0.1. At most about 1.5% of agents were above 0.7 hunger at a time, with no upward trend, and average integrity stayed near 1.
+In a 15-minute run of `MainWorld`, average hunger was about 0.1. About 0.1% of agents were above 0.7 hunger, with no upward trend, and average integrity stayed near 1.
 
 ## Testing and tooling
 
