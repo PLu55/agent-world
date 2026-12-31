@@ -12,6 +12,8 @@ namespace AgentWorld
     {
         public ResourceKind Kind;
         public float Amount;        // units left, 0 or more
+        public float Capacity;      // units it grows back to
+        public float GrowthRate;    // units per second
     }
 
     public struct ResourceId : IComponentData

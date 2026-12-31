@@ -58,7 +58,8 @@ namespace AgentWorld
                 {
                     Add(cells, new SpatialEntry
                     {
-                        Id = id.ValueRO.Value, Kind = PerceptKind.Food, Position = transform.ValueRO.Position.xz
+                        Id = id.ValueRO.Value, Kind = PerceptKind.Food, Position = transform.ValueRO.Position.xz,
+                        Amount = resource.ValueRO.Amount
                     });
                 }
             }

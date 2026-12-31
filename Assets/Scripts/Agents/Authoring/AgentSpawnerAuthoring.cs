@@ -10,8 +10,8 @@ namespace AgentWorld
         [Min(0)] public int Count = 1000;
         [Tooltip("Id of the first agent. Give each spawner a range that does not overlap another's.")]
         [Min(1)] public uint FirstId = 1;
-        [Tooltip("Half size of the spawn area on the ground plane (X, Z). Keep it inside the movement bounds.")]
-        public Vector2 HalfExtents = new Vector2(AgentMovementSystem.MaxX, 90f);
+        [Tooltip("Half size of the spawn area on the ground plane (X, Z).")]
+        public Vector2 HalfExtents = new Vector2(90f, 90f);
 
         public class AgentSpawnerBaker : Baker<AgentSpawnerAuthoring>
         {

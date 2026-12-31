@@ -28,6 +28,7 @@ namespace AgentWorld
         public PerceptKind Kind;
         public float2 Position;      // XZ, with noise
         public float Radius;
+        public float Amount;         // of food
         public float Variance;       // of the noise in each direction
     }
 
@@ -39,6 +40,8 @@ namespace AgentWorld
         public PerceptKind Kind;
         public float2 Position;
         public float Radius;
+        public float Amount;         // of food, assumed to grow while out of sight
+        public float Share;          // part of this food the agent expects to get, learned by eating
         public float Variance;       // uncertainty of the position in each direction
     }
 
@@ -48,6 +51,7 @@ namespace AgentWorld
         public PerceptKind Kind;
         public float2 Position;
         public float Radius;
+        public float Amount;
     }
 
     // Singleton: everything on the ground, by grid cell. Rebuilt every step.

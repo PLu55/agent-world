@@ -9,7 +9,7 @@ namespace AgentWorld
     [BurstCompile]
     [UpdateInGroup(typeof(AgentSimulationSystemGroup))]
     [UpdateAfter(typeof(AgentBodyBeliefSystem))]
-    [UpdateBefore(typeof(AgentMovementSystem))]
+    [UpdateBefore(typeof(AgentActionSystem))]
     public partial struct AgentAffectSystem : ISystem
     {
         public const float ValenceTime = 5f;     // seconds over which change is judged
@@ -53,11 +53,16 @@ namespace AgentWorld
             return emotion;
         }
 
+        public static float Imbalance(float3 body, float3 setPoint, float3 weight)
+        {
+            float3 gap = body - setPoint;
+            return 0.5f * math.csum(weight * gap * gap);
+        }
+
         // How far a body state is from the expected one.
         public static float Imbalance(float3 body, in AgentBodyExpectation expected)
         {
-            float3 gap = body - expected.Value;
-            return 0.5f * math.csum(expected.Weight * gap * gap);
+            return Imbalance(body, expected.Value, expected.Weight);
         }
     }
 }

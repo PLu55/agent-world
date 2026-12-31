@@ -5,8 +5,8 @@ namespace AgentWorld
 {
     public struct AgentMovement : IComponentData
     {
-        public float Speed;      // Unity units per second
-        public float Direction;  // +1 or -1 along X
+        public float Speed;       // Unity units per second while walking
+        public float2 Direction;  // XZ unit vector, or 0 while standing still
     }
 
     // The true body state. Hidden from the agent's mind: only metabolism,
@@ -31,7 +31,8 @@ namespace AgentWorld
     // The body state the agent expects to be in, which acts as its set point.
     public struct AgentBodyExpectation : IComponentData
     {
-        public float3 Value;
+        public float3 Value;      // now; shifts ahead of an expected demand
+        public float3 Baseline;   // without any demand
         public float3 Weight;     // how much a deviation matters
     }
 

@@ -26,7 +26,9 @@ namespace AgentWorld
                 ComponentType.ReadOnly<AgentMovement>(), ComponentType.ReadOnly<AgentBody>(),
                 ComponentType.ReadOnly<AgentBodySignals>(), ComponentType.ReadOnly<AgentBodyBelief>(),
                 ComponentType.ReadOnly<AgentInjuryBelief>(), ComponentType.ReadOnly<AgentWorldBelief>(),
-                ComponentType.ReadOnly<AgentEmotion>(), ComponentType.ReadOnly<AgentRandom>());
+                ComponentType.ReadOnly<AgentEmotion>(), ComponentType.ReadOnly<AgentRandom>(),
+                ComponentType.ReadOnly<AgentAction>(), ComponentType.ReadOnly<AgentBodyExpectation>(),
+                ComponentType.ReadOnly<AgentPlaceBelief>());
             using var ids = query.ToComponentDataArray<AgentId>(Allocator.Temp);
             using var transforms = query.ToComponentDataArray<LocalTransform>(Allocator.Temp);
             using var movements = query.ToComponentDataArray<AgentMovement>(Allocator.Temp);
@@ -36,6 +38,8 @@ namespace AgentWorld
             using var injuries = query.ToComponentDataArray<AgentInjuryBelief>(Allocator.Temp);
             using var entities = query.ToEntityArray(Allocator.Temp);
             using var emotions = query.ToComponentDataArray<AgentEmotion>(Allocator.Temp);
+            using var actions = query.ToComponentDataArray<AgentAction>(Allocator.Temp);
+            using var expectations = query.ToComponentDataArray<AgentBodyExpectation>(Allocator.Temp);
             using var randoms = query.ToComponentDataArray<AgentRandom>(Allocator.Temp);
 
             foreach (int i in OrderById(ids.Reinterpret<uint>()))
@@ -43,7 +47,13 @@ namespace AgentWorld
                 Add(ref hash, ids[i].Value);
                 Add(ref hash, transforms[i]);
                 Add(ref hash, math.asuint(new float4(
-                    movements[i].Speed, movements[i].Direction, bodies[i].Hunger, bodies[i].Energy)));
+                    movements[i].Direction, bodies[i].Hunger, bodies[i].Energy)));
+                Add(ref hash, math.asuint(new float4(expectations[i].Value, movements[i].Speed)));
+                Add(ref hash, math.asuint(new float4(actions[i].Waypoint, actions[i].Target)));
+                Add(ref hash, (uint)actions[i].Kind);
+                Add(ref hash, actions[i].TargetId);
+                Add(ref hash, (uint)actions[i].StepsToDecision);
+                Add(ref hash, math.asuint(actions[i].Eaten));
                 Add(ref hash, math.asuint(new float4(signals[i].Value, bodies[i].EnergyStore)));
                 Add(ref hash, math.asuint(new float4(beliefs[i].Mean, bodies[i].Integrity)));
                 Add(ref hash, math.asuint(new float4(beliefs[i].Precision, injuries[i].Probability)));
@@ -55,7 +65,11 @@ namespace AgentWorld
                     Add(ref hash, belief.Id);
                     Add(ref hash, (uint)belief.Kind);
                     Add(ref hash, math.asuint(new float4(belief.Position, belief.Radius, belief.Variance)));
+                    Add(ref hash, math.asuint(belief.Amount));
+                    Add(ref hash, math.asuint(belief.Share));
                 }
+                foreach (var place in em.GetBuffer<AgentPlaceBelief>(entities[i], true))
+                    Add(ref hash, math.asuint(place.LastSeen));
                 Add(ref hash, math.asuint(emotions[i].Valence));
                 Add(ref hash, math.asuint(emotions[i].Arousal));
                 Add(ref hash, math.asuint(emotions[i].SmoothedImbalance));
@@ -78,7 +92,8 @@ namespace AgentWorld
                 Add(ref hash, ids[i].Value);
                 Add(ref hash, transforms[i]);
                 Add(ref hash, (uint)resources[i].Kind);
-                Add(ref hash, math.asuint(resources[i].Amount));
+                Add(ref hash, math.asuint(new float3(
+                    resources[i].Amount, resources[i].Capacity, resources[i].GrowthRate).xyzz));
             }
             return ids.Length;
         }
