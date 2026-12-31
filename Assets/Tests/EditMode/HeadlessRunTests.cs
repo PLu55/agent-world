@@ -50,6 +50,10 @@ namespace AgentWorld.Tests
             agents.AddSystemToUpdateList(world.CreateSystem<AgentSpawnSystem>());
             agents.AddSystemToUpdateList(world.CreateSystem<AgentRandomSeedingSystem>());
             agents.AddSystemToUpdateList(world.CreateSystem<AgentMetabolismSystem>());
+            agents.AddSystemToUpdateList(world.CreateSystem<AgentInteroceptionSystem>());
+            agents.AddSystemToUpdateList(world.CreateSystem<AgentReflexSystem>());
+            agents.AddSystemToUpdateList(world.CreateSystem<AgentBodyBeliefSystem>());
+            agents.AddSystemToUpdateList(world.CreateSystem<AgentAffectSystem>());
             agents.AddSystemToUpdateList(world.CreateSystem<AgentMovementSystem>());
             var environment = world.CreateSystemManaged<EnvironmentSystemGroup>();
             environment.AddSystemToUpdateList(world.CreateSystem<ResourceSpawnSystem>());
@@ -63,7 +67,13 @@ namespace AgentWorld.Tests
             var prefab = em.CreateEntity(typeof(Prefab), typeof(AgentId), typeof(AgentRandom), typeof(AgentEmotion));
             em.AddComponentData(prefab, LocalTransform.Identity);
             em.AddComponentData(prefab, new AgentMovement { Speed = 1.7f, Direction = 1f });
-            em.AddComponentData(prefab, new AgentVitals { Energy = 1f });
+            em.AddComponentData(prefab, new AgentBody { Energy = 0.8f, EnergyStore = 0.5f });
+            em.AddComponentData(prefab, new AgentBodySignals { NoiseSd = 0.05f });
+            em.AddComponentData(prefab, new AgentBodyExpectation { Value = new float2(0f, 0.8f), Weight = 1f });
+            em.AddComponentData(prefab, new AgentBodyBelief
+            {
+                Mean = new float2(0f, 0.8f), Precision = 25f, SignalPrecision = 400f
+            });
             em.AddComponentData(em.CreateEntity(), new AgentSpawner
             {
                 Prefab = prefab, Count = count, FirstId = 1u, HalfExtents = new float2(4f, 90f)
@@ -111,6 +121,25 @@ namespace AgentWorld.Tests
             Assert.That(count, Is.EqualTo(1));
             Assert.That(before, Is.Not.EqualTo(empty));
             Assert.That(after, Is.Not.EqualTo(before));
+        }
+
+        [Test]
+        public void Checksum_CoversBeliefsAndEmotion()
+        {
+            using var world = new World("ChecksumTestWorld");
+            var em = world.EntityManager;
+            var agent = em.CreateEntity(typeof(AgentId), typeof(LocalTransform), typeof(AgentMovement),
+                typeof(AgentBody), typeof(AgentBodySignals), typeof(AgentBodyBelief), typeof(AgentEmotion),
+                typeof(AgentRandom));
+            ulong before = SimulationChecksum.Compute(em, out int count, out _);
+            em.SetComponentData(agent, new AgentBodyBelief { Mean = new float2(0f, 0.1f) });
+            ulong belief = SimulationChecksum.Compute(em, out _, out _);
+            em.SetComponentData(agent, new AgentEmotion { Valence = 0.1f });
+            ulong emotion = SimulationChecksum.Compute(em, out _, out _);
+
+            Assert.That(count, Is.EqualTo(1));
+            Assert.That(belief, Is.Not.EqualTo(before));
+            Assert.That(emotion, Is.Not.EqualTo(belief));
         }
 
         [Test]

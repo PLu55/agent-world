@@ -15,17 +15,17 @@ namespace AgentWorld
         public void OnUpdate(ref SystemState state)
         {
             float dt = SystemAPI.Time.DeltaTime;
-            foreach (var vitals in SystemAPI.Query<RefRW<AgentVitals>>())
+            foreach (var body in SystemAPI.Query<RefRW<AgentBody>>())
             {
-                vitals.ValueRW = Step(vitals.ValueRO, dt);
+                body.ValueRW = Step(body.ValueRO, dt);
             }
         }
 
-        public static AgentVitals Step(AgentVitals v, float dt)
+        public static AgentBody Step(AgentBody body, float dt)
         {
-            v.Hunger = math.saturate(v.Hunger + HungerRate * dt);
-            v.Energy = math.saturate(v.Energy - EnergyDecay * dt);
-            return v;
+            body.Hunger = math.saturate(body.Hunger + HungerRate * dt);
+            body.Energy = math.saturate(body.Energy - EnergyDecay * dt);
+            return body;
         }
     }
 }

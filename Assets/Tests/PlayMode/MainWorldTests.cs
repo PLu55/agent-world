@@ -34,7 +34,7 @@ namespace AgentWorld.Tests
             m_Em = World.DefaultGameObjectInjectionWorld.EntityManager;
             m_Agents = m_Em.CreateEntityQuery(
                 typeof(AgentId), typeof(AgentRandom), typeof(AgentMovement),
-                typeof(AgentVitals), typeof(LocalTransform));
+                typeof(AgentBody), typeof(LocalTransform));
             m_Config = m_Em.CreateEntityQuery(typeof(SimulationConfig));
 
             yield return Load();
@@ -139,11 +139,24 @@ namespace AgentWorld.Tests
             uint seed = m_Config.GetSingleton<SimulationConfig>().Seed;
             using var ids = m_Agents.ToComponentDataArray<AgentId>(Allocator.Temp);
             using var rngs = m_Agents.ToComponentDataArray<AgentRandom>(Allocator.Temp);
+
+            // Every agent draws one pair of numbers per step for its body
+            // signals, so all streams are the same number of draws from their
+            // seeds. Find that number from the first agent, then check them all.
+            const int maxSteps = 100000;
+            int steps = 0;
+            var stream = SimulationRandom.Create(seed, ids[0].Value);
+            while (stream.state != rngs[0].Value.state && steps < maxSteps)
+            {
+                stream.NextFloat2();
+                steps++;
+            }
             for (int i = 0; i < ids.Length; i++)
             {
-                // Holds while no system draws from the agent streams.
-                Assert.That(rngs[i].Value.state,
-                    Is.EqualTo(SimulationRandom.Create(seed, ids[i].Value).state));
+                stream = SimulationRandom.Create(seed, ids[i].Value);
+                for (int step = 0; step < steps; step++)
+                    stream.NextFloat2();
+                Assert.That(rngs[i].Value.state, Is.EqualTo(stream.state), $"agent {ids[i].Value}");
             }
         }
 
@@ -154,22 +167,23 @@ namespace AgentWorld.Tests
             using (var entities = m_Agents.ToEntityArray(Allocator.Temp))
                 agent = entities[0];
             var startPosition = m_Em.GetComponentData<LocalTransform>(agent).Position;
-            var startVitals = m_Em.GetComponentData<AgentVitals>(agent);
+            var startBody = m_Em.GetComponentData<AgentBody>(agent);
 
             float timestep = World.DefaultGameObjectInjectionWorld
                 .GetExistingSystemManaged<FixedStepSimulationSystemGroup>().Timestep;
             // Half a step of slack absorbs floating-point rounding.
             float minHungerGain = AgentMetabolismSystem.HungerRate * timestep * (FixedSteps - 0.5f);
             yield return WaitUntil(
-                () => m_Em.GetComponentData<AgentVitals>(agent).Hunger - startVitals.Hunger >= minHungerGain,
+                () => m_Em.GetComponentData<AgentBody>(agent).Hunger - startBody.Hunger >= minHungerGain,
                 $"hunger to rise over {FixedSteps} fixed steps");
 
             var position = m_Em.GetComponentData<LocalTransform>(agent).Position;
-            var vitals = m_Em.GetComponentData<AgentVitals>(agent);
+            var body = m_Em.GetComponentData<AgentBody>(agent);
             Assert.That(position.x, Is.Not.EqualTo(startPosition.x).Within(1e-4f));
             Assert.That(position.x,
                 Is.InRange(AgentMovementSystem.MinX, AgentMovementSystem.MaxX));
-            Assert.That(vitals.Energy, Is.LessThan(startVitals.Energy));
+            // A reflex may move energy out of the store, but metabolism uses it up.
+            Assert.That(body.Energy + body.EnergyStore, Is.LessThan(startBody.Energy + startBody.EnergyStore));
         }
 
         [UnityTest]
