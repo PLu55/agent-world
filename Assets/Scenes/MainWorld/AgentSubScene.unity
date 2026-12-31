@@ -212,6 +212,54 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: AgentWorld.Simulation::AgentWorld.SimulationConfigAuthoring
   Seed: 1
+--- !u!1 &1949288147
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1949288149}
+  - component: {fileID: 1949288148}
+  m_Layer: 0
+  m_Name: DangerSpawner
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1949288148
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1949288147}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d8a4def0d7124cb1b83b259064ac6982, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: AgentWorld.Environment::AgentWorld.DangerSpawnerAuthoring
+  Prefab: {fileID: 1530543059381237544, guid: cb957daa9cc070ecf8c18c9efd790c22, type: 3}
+  Count: 12
+  FirstId: 1
+  HalfExtents: {x: 4, y: 90}
+--- !u!4 &1949288149
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1949288147}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2134520781
 GameObject:
   m_ObjectHideFlags: 0
@@ -325,3 +373,4 @@ SceneRoots:
   - {fileID: 991151792}
   - {fileID: 891911561}
   - {fileID: 2134520783}
+  - {fileID: 1949288149}

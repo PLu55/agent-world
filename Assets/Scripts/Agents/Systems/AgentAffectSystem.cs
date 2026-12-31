@@ -54,9 +54,9 @@ namespace AgentWorld
         }
 
         // How far a body state is from the expected one.
-        public static float Imbalance(float2 body, in AgentBodyExpectation expected)
+        public static float Imbalance(float3 body, in AgentBodyExpectation expected)
         {
-            float2 gap = body - expected.Value;
+            float3 gap = body - expected.Value;
             return 0.5f * math.csum(expected.Weight * gap * gap);
         }
     }

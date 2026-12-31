@@ -1,8 +1,6 @@
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
-using Unity.Mathematics;
-using Unity.Transforms;
 
 namespace AgentWorld
 {
@@ -37,16 +35,10 @@ namespace AgentWorld
                 var spawner = em.GetComponentData<ResourceSpawner>(entity);
                 em.SetComponentEnabled<ResourceSpawner>(entity, false);
 
-                using var resources = em.Instantiate(spawner.Prefab, spawner.Count, Allocator.Temp);
+                using var resources = GroundPlacement.Spawn(em, spawner.Prefab, spawner.Count, spawner.FirstId,
+                    spawner.Center, spawner.HalfExtents, seed, PlacementSalt);
                 for (int i = 0; i < resources.Length; i++)
-                {
-                    uint id = spawner.FirstId + (uint)i;
-                    float2 xz = GroundPlacement.Place(spawner.Center, spawner.HalfExtents, seed, id, PlacementSalt);
-                    var transform = em.GetComponentData<LocalTransform>(resources[i]);
-                    transform.Position = new float3(xz.x, transform.Position.y, xz.y);
-                    em.SetComponentData(resources[i], transform);
-                    em.SetComponentData(resources[i], new ResourceId { Value = id });
-                }
+                    em.SetComponentData(resources[i], new ResourceId { Value = spawner.FirstId + (uint)i });
             }
         }
     }
