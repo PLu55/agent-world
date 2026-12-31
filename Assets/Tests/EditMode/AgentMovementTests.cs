@@ -1,5 +1,8 @@
 using NUnit.Framework;
+using Unity.Core;
+using Unity.Entities;
 using Unity.Mathematics;
+using Unity.Transforms;
 
 namespace AgentWorld.Tests
 {
@@ -41,6 +44,25 @@ namespace AgentWorld.Tests
 
             Assert.That(pos.x, Is.EqualTo(AgentMovementSystem.MinX));
             Assert.That(m.Direction, Is.EqualTo(1f));
+        }
+
+        [TestCase(0f, 1f, 1f)]
+        [TestCase(0f, -1f, -1f)]
+        [TestCase(AgentMovementSystem.MaxX, 1f, -1f)]
+        [TestCase(AgentMovementSystem.MinX, -1f, 1f)]
+        public void Update_FacesTheDirectionOfMovement(float x, float direction, float expectedForwardX)
+        {
+            using var world = new World("AgentMovementTestWorld");
+            var em = world.EntityManager;
+            var agent = em.CreateEntity();
+            em.AddComponentData(agent, LocalTransform.FromPosition(x, 1f, 0f));
+            em.AddComponentData(agent, new AgentMovement { Speed = 1f, Direction = direction });
+            world.SetTime(new TimeData(0.1, 0.1f));
+
+            world.CreateSystem<AgentMovementSystem>().Update(world.Unmanaged);
+
+            float3 forward = em.GetComponentData<LocalTransform>(agent).Forward();
+            Assert.That(math.distance(forward, new float3(expectedForwardX, 0f, 0f)), Is.LessThan(1e-5f));
         }
     }
 }

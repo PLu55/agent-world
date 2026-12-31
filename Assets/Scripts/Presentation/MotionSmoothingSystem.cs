@@ -1,6 +1,8 @@
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
+using Unity.Mathematics;
 using Unity.Transforms;
 
 namespace AgentWorld
@@ -40,6 +42,12 @@ namespace AgentWorld
                 T = MotionSmoothing.BlendFactor(
                     SystemAPI.Time.ElapsedTime, SystemAPI.GetSingleton<LastFixedStep>())
             }.ScheduleParallel();
+
+            new AttachedPartJob
+            {
+                Smoothed = SystemAPI.GetComponentLookup<PreviousTransform>(true),
+                Drawn = SystemAPI.GetComponentLookup<LocalToWorld>(true)
+            }.ScheduleParallel();
         }
 
         [BurstCompile]
@@ -50,6 +58,25 @@ namespace AgentWorld
             void Execute(ref LocalToWorld drawn, in LocalTransform latest, in PreviousTransform previous)
             {
                 drawn.Value = MotionSmoothing.Blend(previous.Value, latest, T).ToMatrix();
+            }
+        }
+
+        // Keeps an agent's direct children, such as its eyes, attached to the
+        // smoothed body. Deeper descendants are not handled.
+        [BurstCompile]
+        [WithNone(typeof(PostTransformMatrix))]
+        partial struct AttachedPartJob : IJobEntity
+        {
+            [ReadOnly] public ComponentLookup<PreviousTransform> Smoothed;
+
+            // Safe: only agents are read, and only their children are written.
+            [ReadOnly, NativeDisableContainerSafetyRestriction]
+            public ComponentLookup<LocalToWorld> Drawn;
+
+            void Execute(ref LocalToWorld drawn, in LocalTransform local, in Parent parent)
+            {
+                if (Smoothed.HasComponent(parent.Value))
+                    drawn.Value = math.mul(Drawn[parent.Value].Value, local.ToMatrix());
             }
         }
     }
