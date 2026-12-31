@@ -92,6 +92,25 @@ namespace AgentWorld.Tests
         }
 
         [Test]
+        public void AttachedPart_FollowsTheDrawnAgent()
+        {
+            var offset = new float3(0.17f, 0.5f, 0.43f);
+            var eye = m_Em.CreateEntity(typeof(LocalToWorld));
+            m_Em.AddComponentData(eye, LocalTransform.FromPositionRotationScale(offset, quaternion.identity, 0.2f));
+            m_Em.AddComponentData(eye, new Parent { Value = m_Agent });
+            Draw(0.0);
+            FixedStep(1);
+            FixedStep(2);
+
+            float3 body = Draw(2.5 * Step);
+            float3 turned = math.rotate(AgentMovementSystem.Facing(1f), offset);
+
+            var drawn = m_Em.GetComponentData<LocalToWorld>(eye);
+            Assert.That(math.distance(drawn.Position, body + turned), Is.LessThan(1e-5f));
+            Assert.That(math.length(drawn.Value.c0.xyz), Is.EqualTo(0.2f).Within(1e-5f));
+        }
+
+        [Test]
         public void Drawing_DoesNotChangeTheSimulation()
         {
             for (int step = 1; step <= 300; step++)

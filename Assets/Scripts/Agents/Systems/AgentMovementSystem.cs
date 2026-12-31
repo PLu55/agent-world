@@ -25,8 +25,17 @@ namespace AgentWorld
                 var m = movement.ValueRO;
                 Step(ref pos, ref m, dt);
                 transform.ValueRW.Position = pos;
+                transform.ValueRW.Rotation = Facing(m.Direction);
                 movement.ValueRW = m;
             }
+        }
+
+        // Turns the agent's forward (+Z) side towards its direction along X.
+        // Written out rather than computed, so it is exact on every platform.
+        public static quaternion Facing(float direction)
+        {
+            const float halfSqrt2 = 0.70710678f; // sin and cos of 45 degrees, half the turn
+            return new quaternion(0f, direction < 0f ? -halfSqrt2 : halfSqrt2, 0f, halfSqrt2);
         }
 
         // Moves along X and reverses direction at the bounds.
