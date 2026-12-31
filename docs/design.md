@@ -6,9 +6,9 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, in a world with 200 food items, running on a fixed time step with seeded randomness, covered by 54 EditMode tests and 7 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 200 food items, running on a fixed time step with seeded randomness, covered by 67 EditMode tests and 7 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
-The cognitive model follows Anil Seth and Karl Friston’s theory of active interoceptive inference: emotions come from an agent’s predictions and interpretations of its own body. None of this is built yet; the cognitive model section below describes the plan.
+The cognitive model follows Anil Seth and Karl Friston’s theory of active interoceptive inference: emotions come from an agent’s predictions and interpretations of its own body. The body, its signals, beliefs about it and emotion are built. Perception, action and learning are planned.
 
 Design goals, taken from the project’s `AGENTS.md`:
 
@@ -63,9 +63,9 @@ Code is split into five runtime assemblies and two test assemblies with one-way 
 
 ```mermaid
 flowchart TD
-    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 54 EditMode tests<br/>Calls Step functions, runs test worlds"]
+    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 67 EditMode tests<br/>Calls Step functions, runs test worlds"]
     PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>7 PlayMode tests in the real MainWorld<br/>Loading, spawning, behaviour, exact repeats"]
-    Agents["<b>AgentWorld.Agents</b><br/>Components: movement, vitals, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: spawning, seeding, metabolism, movement"]
+    Agents["<b>AgentWorld.Agents</b><br/>Components: movement, body, beliefs, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: spawning, body, affect, movement"]
     Environment["<b>AgentWorld.Environment</b><br/>Resources such as food, with authoring<br/>Systems: resource spawning"]
     Simulation["<b>AgentWorld.Simulation</b><br/>SimulationConfig and its authoring<br/>SimulationRandom: seeded streams"]
     Headless["<b>AgentWorld.Headless</b><br/>Command-line runs without rendering<br/>Exact step counts, result checksum"]
@@ -126,19 +126,22 @@ Each agent has two shiny black eyes: child spheres of the `Agent` prefab at 75% 
 
 ## Data model and systems
 
-An agent is one entity carrying five agent components plus its `LocalTransform`; one `SimulationConfig` singleton holds world-wide settings. All components are unmanaged `IComponentData` structs, so systems can run under Burst with no managed allocations.
+An agent is one entity carrying eight agent components plus its `LocalTransform`; one `SimulationConfig` singleton holds world-wide settings. All components are unmanaged `IComponentData` structs, so systems can run under Burst with no managed allocations.
 
 | Component | Fields | Written by |
 | --- | --- | --- |
 | `AgentMovement` | `Speed` (units per second), `Direction` (+1 or −1 along X) | Baker; `AgentMovementSystem` |
-| `AgentVitals` | `Hunger` (0–1), `Energy` (0–1) | Baker; `AgentMetabolismSystem` |
-| `AgentEmotion` | `Valence` (−1 to 1), `Arousal` (0–1) | Baker only; no system updates it yet |
+| `AgentBody` | `Hunger` (0–1), `Energy` (0–1), `EnergyStore` (reserve, not sensed); hidden from the mind | Baker; `AgentMetabolismSystem`, `AgentReflexSystem` |
+| `AgentBodySignals` | `Value` (noisy hunger and energy), `NoiseSd` | Baker; `AgentInteroceptionSystem` |
+| `AgentBodyExpectation` | `Value` (set points), `Weight` (importance) | Baker only |
+| `AgentBodyBelief` | `Mean`, `Precision`, `SignalPrecision` (trust in each signal) | Baker; `AgentBodyBeliefSystem` |
+| `AgentEmotion` | `Valence` (−1 to 1), `Arousal` (0–1), `SmoothedImbalance` | `AgentAffectSystem` |
 | `AgentId` | `Value` (uint), stable across runs | Baker |
-| `AgentRandom` | `Value` (Unity.Mathematics `Random`); state 0 means not yet seeded | Baker (unseeded); `AgentRandomSeedingSystem` |
+| `AgentRandom` | `Value` (Unity.Mathematics `Random`); state 0 means not yet seeded | Baker (unseeded); `AgentRandomSeedingSystem`, `AgentInteroceptionSystem` |
 | `LocalTransform` | Position, rotation, scale | Baker (dynamic transform); `AgentMovementSystem` |
 | `SimulationConfig` (singleton) | `Seed` (uint), the root seed for all random streams | `SimulationConfigAuthoring` baker |
 
-Authoring happens in the sub-scene. `AgentAuthoring` exposes speed, hunger, energy, valence and arousal in the Inspector, and its baker clamps each to its range. `SimulationConfigAuthoring` exposes the seed (currently 1).
+Authoring happens in the sub-scene. `AgentAuthoring` exposes speed, the body at birth, its set points and weights, and the signal noise in the Inspector, and its baker clamps each to its range. `SimulationConfigAuthoring` exposes the seed (currently 1).
 
 ### Spawning
 
@@ -161,9 +164,13 @@ Resources are updated before agents, in `EnvironmentSystemGroup`: `ResourceSpawn
 1. `AgentSpawnSystem` (runs first in the group): creates the population of each enabled `AgentSpawner` once a `SimulationConfig` exists.
 2. `AgentRandomSeedingSystem` (runs after spawning): seeds every unseeded `AgentRandom` from the config seed and the agent’s id. It does nothing until a `SimulationConfig` exists.
 3. `AgentMetabolismSystem`: raises hunger by 0.02 per second and lowers energy by 0.01 per second, both clamped to 0–1.
-4. `AgentMovementSystem` (declared after metabolism): moves the agent along X by speed × time step, reverses direction at x = −4 and x = 4, and turns the agent’s forward (+Z) side to face its direction. Turns are instant: they take one fixed step.
+4. `AgentInteroceptionSystem`: turns hunger and energy into signals with Gaussian noise from the agent’s random stream.
+5. `AgentReflexSystem`: releases stored energy while the energy signal is below its set point.
+6. `AgentBodyBeliefSystem`: predicts the body and corrects the prediction with the signals.
+7. `AgentAffectSystem`: computes valence and arousal from the beliefs.
+8. `AgentMovementSystem`: moves the agent along X by speed × time step, reverses direction at x = −4 and x = 4, and turns the agent’s forward (+Z) side to face its direction. Turns are instant: they take one fixed step.
 
-Each system’s per-step rule is a static `Step` function, which the tests call directly. Metabolism runs before movement so that later movement rules can read the current step’s vitals.
+Each system’s rule is a static function, which the tests call directly. Movement runs last so that later movement rules can use the current step’s beliefs and emotion. Steps 4–7 wait for a `SimulationConfig`, because the random streams are unseeded without one.
 
 ## Time and determinism
 
@@ -181,7 +188,7 @@ Each agent owns an independent random stream. Its starting state comes from the 
 \text{state}_0 = \operatorname{hash}(\text{seed},\ \text{agentId}), \quad \text{with } 0 \text{ replaced by } 1
 ```
 
-`SimulationRandom.Create(seed, streamId)` computes this with `math.hash` from Unity Mathematics. Because a stream depends only on the seed and the agent’s own id, adding, removing or reordering other agents never changes an agent’s sequence. Nothing consumes the streams yet.
+`SimulationRandom.Create(seed, streamId)` computes this with `math.hash` from Unity Mathematics. Because a stream depends only on the seed and the agent’s own id, adding, removing or reordering other agents never changes an agent’s sequence. Body signals draw one pair of numbers from the stream each step.
 
 ### Stable agent ids
 
@@ -193,19 +200,19 @@ A built player started with `-simSteps` runs exactly that many fixed steps witho
 
 ```bash
 ./agent-world -batchmode -nographics -logFile - -simSteps 1000 -simSeed 42
-# [HeadlessRun] seed=42 steps=1000 agents=1001 resources=200 checksum=410efb6caa618adf
+# [HeadlessRun] seed=42 steps=1000 agents=1001 resources=200 checksum=b5632dd340002906
 ```
 
 - **Seed:** `-simSeed` replaces the scene’s seed. Without it, the scene’s seed is used.
 - **Steps:** steps run as fast as possible and don’t depend on real time. No step runs before the seed is set.
-- **Checksum:** covers every agent’s exact position, rotation, movement, vitals, emotion and random state, and every resource’s position and amount, in id order. Two runs with the same checksum ended in the same state. The value above changes whenever the simulation’s rules or scene change.
+- **Checksum:** covers every agent’s exact position, rotation, movement, body, signals, beliefs, emotion and random state, and every resource’s position and amount, in id order. Two runs with the same checksum ended in the same state. The value above changes whenever the simulation’s rules or scene change.
 - **Exit codes:** 0 for a finished run, 1 for a failure, 2 for bad arguments.
 
 With the Editor open, `unity command build run --target StandaloneLinux64 --output-path Builds/agent-world --confirm true` builds the player. A build also rewrites some files in `Assets/Settings` and `ProjectSettings`; don’t commit those changes.
 
 ## Cognitive model: active interoceptive inference
 
-This section is a plan, not a description of existing code. An agent never reads its true body state. It senses noisy signals from its body, predicts them, and acts to keep its body near the states it expects. Emotion is what this process looks like from the inside, so no emotion is programmed by name.
+Steps 1–6 of the loop below are built, with fixed set points and without beliefs about causes. Action, modulation and beliefs about the world are still a plan. An agent never reads its true body state. It senses noisy signals from its body, predicts them, and acts to keep its body near the states it expects. Emotion is what this process looks like from the inside, so no emotion is programmed by name.
 
 The theory comes from [Seth and Friston (2016)](https://doi.org/10.1098/rstb.2016.0007). It is a framework, and the paper itself says direct evidence for it is still lacking. It gives no equations for emotion, so the ones below are this project’s simplification.
 
@@ -254,7 +261,7 @@ D = \tfrac{1}{2}\sum_i w_i\,(\mu_i - b_i^{*})^2
 ```
 
 - **Valence** is the smoothed negative rate of change of *D*. Things getting better than before feels good, even while the agent is still hungry. This adapts [Joffily and Coricelli (2013)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3681730/), who use the whole free energy; leaving out the prediction errors keeps affect based on beliefs.
-- **Arousal** is proposed to follow the size of the expected bodily demand and the uncertainty about it.
+- **Arousal** follows the imbalance the agent expects 10 seconds ahead if it does nothing, plus its uncertainty about that. It therefore rises before a need becomes large.
 - **Reward** for learning is the drop in *D*, as in homeostatic reinforcement learning. Reward therefore comes from the agent’s own body, not from an outside score.
 - **Simplification:** the agent keeps what it believes its body is and what it expects its body to be as separate values. In the full theory both belong to one hierarchy of predictions.
 
@@ -266,18 +273,38 @@ D = \tfrac{1}{2}\sum_i w_i\,(\mu_i - b_i^{*})^2
 - **Start simple, then learn.** The first models use the equations above, which can be tested exactly. Neural networks replace them later behind the same components.
 - **Claim only function.** The project studies mechanisms that work like emotions. It makes no claim that agents feel anything.
 
-### What changes in the current code
+### Built in Milestone 2
 
-| Now | Planned |
+Valence compares the believed imbalance *D* with its running average over τ = 5 s. Arousal uses the imbalance expected 10 s ahead:
+
+```math
+\text{valence} = \tanh\left(-\frac{D - \bar D}{0.02\,\tau}\right), \qquad \text{arousal} = 1 - e^{-D_{10} / 0.3}
+```
+
+```math
+D_{10} = \tfrac{1}{2}\sum_i w_i\left((\hat\mu_i - b_i^{*})^2 + \hat\pi_i^{-1}\right)
+```
+
+The numbers are first choices, adjusted by looking at single simulated lives:
+
+| Setting | Value |
 | --- | --- |
-| `AgentVitals` can be read by any system | It becomes the hidden body state |
-| `AgentEmotion` is set by hand and never changes | It is computed from beliefs, and its authored values are removed |
-| Nothing uses `AgentRandom` | It supplies the noise in body signals |
-| The world holds only food | It also holds dangers, so that harm can be predicted |
+| Set points | Hunger 0, energy 0.8, both with weight 1 |
+| Signal noise (standard deviation) | 0.05 per step |
+| Process noise *q* | 0.0001 per second |
+| Reflex | Releases 0.2 × the energy shortfall per second, from a store of 0.5 |
+
+In the tests, beliefs are about 9 times closer to true hunger than the raw signals are, and about 5 times closer for energy. Energy is harder because the agent doesn’t predict its own reflex.
+
+An unfed agent empties its store after about 50 seconds. A simulated meal makes valence strongly positive while the agent is still hungry, and the effect fades within about 15 seconds.
+
+### What still has to change in the code
+
+The world holds only food. It also needs dangers, so that harm can be predicted.
 
 ## Testing and tooling
 
-All 54 EditMode tests and 7 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+All 67 EditMode tests and 7 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
 
 | Test fixture | Tests | What it covers |
 | --- | --- | --- |
@@ -287,9 +314,10 @@ All 54 EditMode tests and 7 PlayMode tests pass in Unity 6000.7.1f1. The EditMod
 | `SimulationRandomTests` | 4 | Same seed and stream repeat, different seeds or streams differ, zero inputs give a valid state |
 | `AgentRandomSeedingSystemTests` | 3 | Seeding from seed and id, no reseeding of a used stream, no seeding without a config |
 | `AgentSpawnSystemTests` | 7 | Count and unique ids, spawn area, spawning once, waiting for a config, several spawners, repeatable placement that doesn’t depend on population size |
-| `HeadlessRunTests` | 13 | Command-line arguments, exact repeats for a seed, no dependence on how steps are split across frames, checksum changes with seed, steps, population and resources |
+| `HeadlessRunTests` | 14 | Command-line arguments, exact repeats for a seed, no dependence on how steps are split across frames, checksum changes with seed, steps, population, resources, beliefs and emotion |
 | `ResourceSpawnSystemTests` | 4 | Count and unique ids, spawning once, spawn area, placement that depends on the seed but not on the count, placement independent of agents |
 | `MotionSmoothingTests` | 10 | Blend factor and its limits, new agents drawn in place, drawing between the last two steps, eyes attached to the drawn body, simulation unchanged by drawing |
+| `InteroceptionTests` | 12 | Signal noise, reflex and its limits, belief prediction and correction, valence and arousal, beliefs tracking the hidden body, beliefs and affect blind to the body except through signals |
 
 Tests of systems create their own `World`, add only the systems under test, and set the time step by hand, so they never depend on the Editor’s world or frame rate.
 
@@ -300,12 +328,12 @@ The PlayMode tests live in the `AgentWorld.Tests.PlayMode` assembly, in one fixt
 | `MainWorld_LoadsWithoutErrors` | The scene loads and runs for 10 frames with no errors logged |
 | `Spawner_CreatesItsPopulationWithUniqueIds` | The scene’s spawner creates every agent in its id range, and no two agents share an id |
 | `ResourceSpawner_CreatesFoodWithUniqueIds` | The scene’s spawner creates its food with unique ids and an amount above zero |
-| `Agents_AreSeededFromConfig` | Every agent’s random state matches the one derived from the config seed and its id |
-| `Agents_MoveAndMetabolizeOverFixedSteps` | After at least 5 fixed steps, an agent has moved within bounds, its hunger is up and its energy is down |
+| `Agents_AreSeededFromConfig` | Every agent’s random stream started from the config seed and its id |
+| `Agents_MoveAndMetabolizeOverFixedSteps` | After at least 5 fixed steps, an agent has moved within bounds, its hunger is up and its energy, including the store, is down |
 | `SeededRun_RepeatsExactly` | Two 1,000-step runs of the scene with the same seed end in exactly the same state, and a run with another seed doesn’t |
 | `Agents_AreDrawnMovingEvenly` | Over 30 frames, an agent’s drawn position moves by exactly its speed × frame time, while its simulated position moves in steps |
 
-The seeding test assumes no system has drawn from the random streams, so it must change once a behaviour uses them.
+The seeding test relies on every agent drawing the same number of random numbers per step, so it must change once behaviour makes that differ.
 
 ### Editor workflow
 
@@ -327,11 +355,11 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 ### Limitations
 
 - **Placeholder behaviour.** Movement is a one-dimensional bounce between x = −4 and x = 4, and metabolism uses fixed linear rates.
-- **Emotion is static.** `AgentEmotion` is baked but no system reads or updates it. Milestone 2 will compute it from the agent’s body beliefs.
-- **Random streams are unused.** Seeding works, but no behaviour draws from the streams yet.
-- **Presentation only smooths motion.** Agents look the same whatever their vitals or emotion, and an agent that jumps to a new place would be drawn sliding there for one step.
+- **Emotion has no effect yet.** Valence and arousal follow from beliefs, but nothing reads them until agents can act.
+- **Agents starve.** Nothing refills the body, so in long runs every agent ends with full hunger and no energy. Their predictions also ignore the 0–1 limits, so beliefs can slightly pass them.
+- **Presentation only smooths motion.** Agents look the same whatever their body state or emotion, and an agent that jumps to a new place would be drawn sliding there for one step.
 - **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data.
-- **Uniform population.** Every spawned agent has the prefab’s speed, vitals and starting direction. Agents share a narrow strip and can overlap.
+- **Uniform population.** Every spawned agent has the prefab’s speed, body and starting direction. Agents share a narrow strip and can overlap.
 - **Resources are passive.** No agent perceives or eats food yet, and most of it lies outside the strip agents can reach.
 - **Id collisions are possible.** `AgentId` is a 32-bit hash for authored agents, so one could in rare cases match another agent’s id and share its random stream. Nothing checks that spawner id ranges don’t overlap.
 - **Determinism is single-machine.** Results are not verified across machines, operating systems or CPU architectures.
@@ -347,15 +375,15 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 
 ## Future developments: milestones
 
-Milestones 0 and 1 are done; seven further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
+Milestones 0 and 1 are done, and Milestone 2 is built but not merged. Six further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
 
-**Seven proposed milestones build from body and emotion to social life.** The order is proposed, and no dates are set.
+**Seven milestones build from body and emotion to social life.** The order is proposed, and no dates are set.
 
 | Milestone | Status | Scope | Done when |
 | --- | --- | --- | --- |
 | M0 · Simulation core | Done · PR #1 | Assemblies, fixed time step, seeded random streams, 16 EditMode tests | Merged to main |
 | M1 · World, population and headless runs | Done · PRs #3–#6 | Agent spawner, resources in the world, presentation layer, headless runner with a seed argument | A seeded headless run of a spawned population repeats exactly |
-| M2 · Body and interoception | Next | Hidden body state, noisy internal signals, body beliefs, and emotion computed from them | Beliefs track the hidden body and emotion follows from them, in repeatable tests |
+| M2 · Body and interoception | Built, not merged | Hidden body state, noisy internal signals, body beliefs, and emotion computed from them | Beliefs track the hidden body and emotion follows from them, in repeatable tests |
 | M3 · Perception and world beliefs | Proposed | Agents sense nearby agents, food and dangers, and hold beliefs about them | Perception and world beliefs are tested and deterministic |
 | M4 · Action by active inference | Proposed | Agents eat, rest, explore or flee by predicting the effects on body and world | Agents keep their bodies in range and act before a need becomes urgent |
 | M5 · Affective dynamics and memory | Proposed | Fast emotions and slow moods that tune learning and exploration; memory of places and events | Changing the affective state changes behaviour in a controlled test |
@@ -376,11 +404,11 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 
 ### M2 · Body and interoception
 
-- [ ] Body state with an expected value and importance for each variable, hidden from cognition
-- [ ] Noisy internal signals drawn from each agent’s random stream
-- [ ] Body beliefs with precision, corrected by prediction errors
-- [ ] Energy store and a reflex that releases it when the energy signal falls below its set point
-- [ ] Valence and arousal computed from beliefs instead of authored, and included with the beliefs in the headless checksum
+- [x] Body state with an expected value and importance for each variable, hidden from cognition
+- [x] Noisy internal signals drawn from each agent’s random stream
+- [x] Body beliefs with precision, corrected by prediction errors
+- [x] Energy store and a reflex that releases it when the energy signal falls below its set point
+- [x] Valence and arousal computed from beliefs instead of authored, and included with the beliefs in the headless checksum
 
 ### M3 · Perception and world beliefs
 

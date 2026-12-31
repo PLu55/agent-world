@@ -221,9 +221,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::AgentWorld.AgentAuthoring
   Speed: 1
   Hunger: 0
-  Energy: 1
-  Valence: 0
-  Arousal: 0.25
+  Energy: 0.8
+  EnergyStore: 0.5
+  ExpectedHunger: 0
+  ExpectedEnergy: 0.8
+  HungerWeight: 1
+  EnergyWeight: 1
+  HungerNoise: 0.05
+  EnergyNoise: 0.05
 --- !u!1 &4266426542183363777
 GameObject:
   m_ObjectHideFlags: 0

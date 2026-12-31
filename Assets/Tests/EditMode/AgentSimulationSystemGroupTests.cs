@@ -40,7 +40,7 @@ namespace AgentWorld.Tests
             var entity = em.CreateEntity();
             em.AddComponentData(entity, LocalTransform.Identity);
             em.AddComponentData(entity, new AgentMovement { Speed = speed, Direction = 1f });
-            em.AddComponentData(entity, new AgentVitals { Hunger = 0f, Energy = 1f });
+            em.AddComponentData(entity, new AgentBody { Hunger = 0f, Energy = 1f });
             return entity;
         }
 
@@ -62,10 +62,10 @@ namespace AgentWorld.Tests
             Run(m_World, m_Group, steps: 60);
 
             var pos = em.GetComponentData<LocalTransform>(agent).Position;
-            var vitals = em.GetComponentData<AgentVitals>(agent);
+            var body = em.GetComponentData<AgentBody>(agent);
             Assert.That(pos.x, Is.EqualTo(1f).Within(1e-4f));
-            Assert.That(vitals.Hunger, Is.EqualTo(AgentMetabolismSystem.HungerRate).Within(1e-5f));
-            Assert.That(vitals.Energy, Is.EqualTo(1f - AgentMetabolismSystem.EnergyDecay).Within(1e-5f));
+            Assert.That(body.Hunger, Is.EqualTo(AgentMetabolismSystem.HungerRate).Within(1e-5f));
+            Assert.That(body.Energy, Is.EqualTo(1f - AgentMetabolismSystem.EnergyDecay).Within(1e-5f));
         }
 
         [Test]
@@ -81,12 +81,12 @@ namespace AgentWorld.Tests
 
             float3 posA = m_World.EntityManager.GetComponentData<LocalTransform>(agentA).Position;
             float3 posB = worldB.EntityManager.GetComponentData<LocalTransform>(agentB).Position;
-            var vitalsA = m_World.EntityManager.GetComponentData<AgentVitals>(agentA);
-            var vitalsB = worldB.EntityManager.GetComponentData<AgentVitals>(agentB);
+            var bodyA = m_World.EntityManager.GetComponentData<AgentBody>(agentA);
+            var bodyB = worldB.EntityManager.GetComponentData<AgentBody>(agentB);
 
             Assert.That(posB, Is.EqualTo(posA));
-            Assert.That(vitalsB.Hunger, Is.EqualTo(vitalsA.Hunger));
-            Assert.That(vitalsB.Energy, Is.EqualTo(vitalsA.Energy));
+            Assert.That(bodyB.Hunger, Is.EqualTo(bodyA.Hunger));
+            Assert.That(bodyB.Energy, Is.EqualTo(bodyA.Energy));
         }
 
         [Test]

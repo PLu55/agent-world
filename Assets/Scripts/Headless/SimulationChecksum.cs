@@ -21,12 +21,15 @@ namespace AgentWorld
         {
             using var query = em.CreateEntityQuery(
                 ComponentType.ReadOnly<AgentId>(), ComponentType.ReadOnly<LocalTransform>(),
-                ComponentType.ReadOnly<AgentMovement>(), ComponentType.ReadOnly<AgentVitals>(),
+                ComponentType.ReadOnly<AgentMovement>(), ComponentType.ReadOnly<AgentBody>(),
+                ComponentType.ReadOnly<AgentBodySignals>(), ComponentType.ReadOnly<AgentBodyBelief>(),
                 ComponentType.ReadOnly<AgentEmotion>(), ComponentType.ReadOnly<AgentRandom>());
             using var ids = query.ToComponentDataArray<AgentId>(Allocator.Temp);
             using var transforms = query.ToComponentDataArray<LocalTransform>(Allocator.Temp);
             using var movements = query.ToComponentDataArray<AgentMovement>(Allocator.Temp);
-            using var vitals = query.ToComponentDataArray<AgentVitals>(Allocator.Temp);
+            using var bodies = query.ToComponentDataArray<AgentBody>(Allocator.Temp);
+            using var signals = query.ToComponentDataArray<AgentBodySignals>(Allocator.Temp);
+            using var beliefs = query.ToComponentDataArray<AgentBodyBelief>(Allocator.Temp);
             using var emotions = query.ToComponentDataArray<AgentEmotion>(Allocator.Temp);
             using var randoms = query.ToComponentDataArray<AgentRandom>(Allocator.Temp);
 
@@ -35,9 +38,13 @@ namespace AgentWorld
                 Add(ref hash, ids[i].Value);
                 Add(ref hash, transforms[i]);
                 Add(ref hash, math.asuint(new float4(
-                    movements[i].Speed, movements[i].Direction, vitals[i].Hunger, vitals[i].Energy)));
+                    movements[i].Speed, movements[i].Direction, bodies[i].Hunger, bodies[i].Energy)));
+                Add(ref hash, math.asuint(bodies[i].EnergyStore));
+                Add(ref hash, math.asuint(new float4(signals[i].Value, beliefs[i].Mean)));
+                Add(ref hash, math.asuint(new float4(beliefs[i].Precision, beliefs[i].SignalPrecision)));
                 Add(ref hash, math.asuint(emotions[i].Valence));
                 Add(ref hash, math.asuint(emotions[i].Arousal));
+                Add(ref hash, math.asuint(emotions[i].SmoothedImbalance));
                 Add(ref hash, randoms[i].Value.state);
             }
             return ids.Length;
