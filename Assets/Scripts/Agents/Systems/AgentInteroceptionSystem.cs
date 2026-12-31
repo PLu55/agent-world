@@ -8,7 +8,7 @@ namespace AgentWorld
     // step. The noise comes from the agent's own random stream.
     [BurstCompile]
     [UpdateInGroup(typeof(AgentSimulationSystemGroup))]
-    [UpdateAfter(typeof(AgentMetabolismSystem))]
+    [UpdateAfter(typeof(AgentHarmSystem))]
     public partial struct AgentInteroceptionSystem : ISystem
     {
         [BurstCompile]
@@ -27,17 +27,10 @@ namespace AgentWorld
             }
         }
 
-        public static float2 Sense(in AgentBody body, float2 noiseSd, ref Random rng)
+        public static float3 Sense(in AgentBody body, float3 noiseSd, ref Random rng)
         {
-            return new float2(body.Hunger, body.Energy) + noiseSd * NextGaussian2(ref rng);
-        }
-
-        // Two independent standard normal numbers (Box-Muller transform).
-        static float2 NextGaussian2(ref Random rng)
-        {
-            float2 u = rng.NextFloat2(); // in [0, 1), so 1 - u.x is never 0
-            math.sincos(2f * math.PI * u.y, out float sin, out float cos);
-            return math.sqrt(-2f * math.log(1f - u.x)) * new float2(cos, sin);
+            float4 noise = SimulationRandom.NextGaussian4(ref rng); // one spare
+            return new float3(body.Hunger, body.Energy, body.Integrity) + noiseSd * noise.xyz;
         }
     }
 }

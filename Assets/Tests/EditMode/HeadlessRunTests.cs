@@ -46,17 +46,10 @@ namespace AgentWorld.Tests
         static ulong Simulate(uint seed, int[] runs, int count = 50)
         {
             using var world = new World("HeadlessRunTestWorld");
-            var agents = world.CreateSystemManaged<AgentSimulationSystemGroup>();
-            agents.AddSystemToUpdateList(world.CreateSystem<AgentSpawnSystem>());
-            agents.AddSystemToUpdateList(world.CreateSystem<AgentRandomSeedingSystem>());
-            agents.AddSystemToUpdateList(world.CreateSystem<AgentMetabolismSystem>());
-            agents.AddSystemToUpdateList(world.CreateSystem<AgentInteroceptionSystem>());
-            agents.AddSystemToUpdateList(world.CreateSystem<AgentReflexSystem>());
-            agents.AddSystemToUpdateList(world.CreateSystem<AgentBodyBeliefSystem>());
-            agents.AddSystemToUpdateList(world.CreateSystem<AgentAffectSystem>());
-            agents.AddSystemToUpdateList(world.CreateSystem<AgentMovementSystem>());
+            var agents = AgentTestWorld.AddAgentSystems(world);
             var environment = world.CreateSystemManaged<EnvironmentSystemGroup>();
             environment.AddSystemToUpdateList(world.CreateSystem<ResourceSpawnSystem>());
+            environment.AddSystemToUpdateList(world.CreateSystem<DangerSpawnSystem>());
             var fixedStep = world.CreateSystemManaged<FixedStepSimulationSystemGroup>();
             fixedStep.AddSystemToUpdateList(environment);
             fixedStep.AddSystemToUpdateList(agents);
@@ -64,15 +57,14 @@ namespace AgentWorld.Tests
 
             var em = world.EntityManager;
             em.CreateSingleton(new SimulationConfig { Seed = seed });
-            var prefab = em.CreateEntity(typeof(Prefab), typeof(AgentId), typeof(AgentRandom), typeof(AgentEmotion));
-            em.AddComponentData(prefab, LocalTransform.Identity);
-            em.AddComponentData(prefab, new AgentMovement { Speed = 1.7f, Direction = 1f });
-            em.AddComponentData(prefab, new AgentBody { Energy = 0.8f, EnergyStore = 0.5f });
-            em.AddComponentData(prefab, new AgentBodySignals { NoiseSd = 0.05f });
-            em.AddComponentData(prefab, new AgentBodyExpectation { Value = new float2(0f, 0.8f), Weight = 1f });
-            em.AddComponentData(prefab, new AgentBodyBelief
+            var prefab = AgentTestWorld.AddAgent(em, 0u);
+            em.SetComponentData(prefab, new AgentMovement { Speed = 1.7f, Direction = 1f });
+            em.AddComponent<Prefab>(prefab);
+            var dangerPrefab = AgentTestWorld.AddDanger(em, 0u, 0f);
+            em.AddComponent<Prefab>(dangerPrefab);
+            em.AddComponentData(em.CreateEntity(), new DangerSpawner
             {
-                Mean = new float2(0f, 0.8f), Precision = 25f, SignalPrecision = 400f
+                Prefab = dangerPrefab, Count = 12, FirstId = 1u, HalfExtents = new float2(4f, 90f)
             });
             em.AddComponentData(em.CreateEntity(), new AgentSpawner
             {
@@ -128,16 +120,18 @@ namespace AgentWorld.Tests
         {
             using var world = new World("ChecksumTestWorld");
             var em = world.EntityManager;
-            var agent = em.CreateEntity(typeof(AgentId), typeof(LocalTransform), typeof(AgentMovement),
-                typeof(AgentBody), typeof(AgentBodySignals), typeof(AgentBodyBelief), typeof(AgentEmotion),
-                typeof(AgentRandom));
+            var agent = AgentTestWorld.AddAgent(em, 1u);
             ulong before = SimulationChecksum.Compute(em, out int count, out _);
-            em.SetComponentData(agent, new AgentBodyBelief { Mean = new float2(0f, 0.1f) });
+            em.SetComponentData(agent, new AgentBodyBelief { Mean = new float3(0f, 0.1f, 1f) });
             ulong belief = SimulationChecksum.Compute(em, out _, out _);
             em.SetComponentData(agent, new AgentEmotion { Valence = 0.1f });
             ulong emotion = SimulationChecksum.Compute(em, out _, out _);
 
+            em.GetBuffer<AgentWorldBelief>(agent).Add(new AgentWorldBelief { Id = 1u });
+            ulong worldBelief = SimulationChecksum.Compute(em, out _, out _);
+
             Assert.That(count, Is.EqualTo(1));
+            Assert.That(worldBelief, Is.Not.EqualTo(emotion));
             Assert.That(belief, Is.Not.EqualTo(before));
             Assert.That(emotion, Is.Not.EqualTo(belief));
         }

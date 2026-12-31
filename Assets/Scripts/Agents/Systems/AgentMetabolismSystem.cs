@@ -10,6 +10,7 @@ namespace AgentWorld
     {
         public const float HungerRate = 0.02f;  // per second
         public const float EnergyDecay = 0.01f; // per second
+        public const float HealRate = 0.01f;    // integrity per second
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -25,6 +26,7 @@ namespace AgentWorld
         {
             body.Hunger = math.saturate(body.Hunger + HungerRate * dt);
             body.Energy = math.saturate(body.Energy - EnergyDecay * dt);
+            body.Integrity = math.saturate(body.Integrity + HealRate * dt);
             return body;
         }
     }

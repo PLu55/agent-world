@@ -11,17 +11,30 @@ namespace AgentWorld
         [Header("Body at birth")]
         [Range(0f, 1f)] public float Hunger = 0f;
         [Range(0f, 1f)] public float Energy = 0.8f;
+        [Range(0f, 1f)] public float Integrity = 1f;
         [Min(0f)] public float EnergyStore = 0.5f;
 
         [Header("Expected body state")]
         [Range(0f, 1f)] public float ExpectedHunger = 0f;
         [Range(0f, 1f)] public float ExpectedEnergy = 0.8f;
+        [Range(0f, 1f)] public float ExpectedIntegrity = 1f;
         [Min(0f)] public float HungerWeight = 1f;
         [Min(0f)] public float EnergyWeight = 1f;
+        [Min(0f)] public float IntegrityWeight = 2f;
 
         [Header("Body signals (standard deviation of the noise)")]
         [Min(MinNoise)] public float HungerNoise = 0.05f;
         [Min(MinNoise)] public float EnergyNoise = 0.05f;
+        [Min(MinNoise)] public float IntegrityNoise = 0.05f;
+
+        [Header("Perception")]
+        [Min(0f)] public float PerceptionRange = 10f;
+        [Tooltip("Width of the field of view in degrees, centred on the forward direction.")]
+        [Range(0f, 360f)] public float FieldOfView = 200f;
+        [Tooltip("How many agents, food items and dangers can be perceived at once, counted separately.")]
+        [Range(0, AgentPerceptionSystem.MaxPerKind)] public int AttentionPerKind = 4;
+        [Tooltip("Standard deviation of the position error, per unit of distance.")]
+        [Min(0f)] public float PositionNoise = 0.05f;
 
         // Keeps signal precision finite.
         const float MinNoise = 0.001f;
@@ -44,17 +57,21 @@ namespace AgentWorld
                 {
                     Hunger = math.saturate(authoring.Hunger),
                     Energy = math.saturate(authoring.Energy),
+                    Integrity = math.saturate(authoring.Integrity),
                     EnergyStore = math.max(0f, authoring.EnergyStore)
                 });
 
-                var expected = math.saturate(new float2(authoring.ExpectedHunger, authoring.ExpectedEnergy));
+                var expected = math.saturate(new float3(
+                    authoring.ExpectedHunger, authoring.ExpectedEnergy, authoring.ExpectedIntegrity));
                 AddComponent(entity, new AgentBodyExpectation
                 {
                     Value = expected,
-                    Weight = math.max(0f, new float2(authoring.HungerWeight, authoring.EnergyWeight))
+                    Weight = math.max(0f, new float3(
+                        authoring.HungerWeight, authoring.EnergyWeight, authoring.IntegrityWeight))
                 });
 
-                var noise = math.max(MinNoise, new float2(authoring.HungerNoise, authoring.EnergyNoise));
+                var noise = math.max(MinNoise, new float3(
+                    authoring.HungerNoise, authoring.EnergyNoise, authoring.IntegrityNoise));
                 AddComponent(entity, new AgentBodySignals { NoiseSd = noise });
                 AddComponent(entity, new AgentBodyBelief
                 {
@@ -62,7 +79,22 @@ namespace AgentWorld
                     Precision = 1f / (BirthBeliefSd * BirthBeliefSd),
                     SignalPrecision = 1f / (noise * noise)
                 });
+                AddComponent(entity, new AgentInjuryBelief
+                {
+                    Mean = expected.z,
+                    Variance = BirthBeliefSd * BirthBeliefSd
+                });
                 AddComponent(entity, new AgentEmotion());
+
+                AddComponent(entity, new AgentPerception
+                {
+                    Range = math.max(0f, authoring.PerceptionRange),
+                    CosHalfFieldOfView = math.cos(math.radians(0.5f * authoring.FieldOfView)),
+                    AttentionPerKind = math.clamp(authoring.AttentionPerKind, 0, AgentPerceptionSystem.MaxPerKind),
+                    PositionNoise = math.max(0f, authoring.PositionNoise)
+                });
+                AddBuffer<AgentPercept>(entity);
+                AddBuffer<AgentWorldBelief>(entity);
                 AddComponent(entity, new AgentId { Value = AuthoringId.Get(authoring.gameObject) });
                 AddComponent(entity, new AgentRandom()); // seeded at runtime
             }

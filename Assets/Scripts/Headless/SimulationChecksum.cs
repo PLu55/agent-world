@@ -5,7 +5,8 @@ using Unity.Transforms;
 
 namespace AgentWorld
 {
-    // 64-bit FNV-1a checksum of the exact state of every agent and resource.
+    // 64-bit FNV-1a checksum of the exact state of every agent, resource
+    // and danger.
     // Each is visited in id order, so entity storage order does not matter.
     public static class SimulationChecksum
     {
@@ -14,6 +15,7 @@ namespace AgentWorld
             ulong hash = 14695981039346656037UL;
             agentCount = AddAgents(ref hash, em);
             resourceCount = AddResources(ref hash, em);
+            AddDangers(ref hash, em);
             return hash;
         }
 
@@ -23,6 +25,7 @@ namespace AgentWorld
                 ComponentType.ReadOnly<AgentId>(), ComponentType.ReadOnly<LocalTransform>(),
                 ComponentType.ReadOnly<AgentMovement>(), ComponentType.ReadOnly<AgentBody>(),
                 ComponentType.ReadOnly<AgentBodySignals>(), ComponentType.ReadOnly<AgentBodyBelief>(),
+                ComponentType.ReadOnly<AgentInjuryBelief>(), ComponentType.ReadOnly<AgentWorldBelief>(),
                 ComponentType.ReadOnly<AgentEmotion>(), ComponentType.ReadOnly<AgentRandom>());
             using var ids = query.ToComponentDataArray<AgentId>(Allocator.Temp);
             using var transforms = query.ToComponentDataArray<LocalTransform>(Allocator.Temp);
@@ -30,6 +33,8 @@ namespace AgentWorld
             using var bodies = query.ToComponentDataArray<AgentBody>(Allocator.Temp);
             using var signals = query.ToComponentDataArray<AgentBodySignals>(Allocator.Temp);
             using var beliefs = query.ToComponentDataArray<AgentBodyBelief>(Allocator.Temp);
+            using var injuries = query.ToComponentDataArray<AgentInjuryBelief>(Allocator.Temp);
+            using var entities = query.ToEntityArray(Allocator.Temp);
             using var emotions = query.ToComponentDataArray<AgentEmotion>(Allocator.Temp);
             using var randoms = query.ToComponentDataArray<AgentRandom>(Allocator.Temp);
 
@@ -39,9 +44,18 @@ namespace AgentWorld
                 Add(ref hash, transforms[i]);
                 Add(ref hash, math.asuint(new float4(
                     movements[i].Speed, movements[i].Direction, bodies[i].Hunger, bodies[i].Energy)));
-                Add(ref hash, math.asuint(bodies[i].EnergyStore));
-                Add(ref hash, math.asuint(new float4(signals[i].Value, beliefs[i].Mean)));
-                Add(ref hash, math.asuint(new float4(beliefs[i].Precision, beliefs[i].SignalPrecision)));
+                Add(ref hash, math.asuint(new float4(signals[i].Value, bodies[i].EnergyStore)));
+                Add(ref hash, math.asuint(new float4(beliefs[i].Mean, bodies[i].Integrity)));
+                Add(ref hash, math.asuint(new float4(beliefs[i].Precision, injuries[i].Probability)));
+                Add(ref hash, math.asuint(beliefs[i].SignalPrecision.xyzz));
+                Add(ref hash, math.asuint(new float4(injuries[i].Mean, injuries[i].Variance)));
+                Add(ref hash, injuries[i].Source);
+                foreach (var belief in em.GetBuffer<AgentWorldBelief>(entities[i], true))
+                {
+                    Add(ref hash, belief.Id);
+                    Add(ref hash, (uint)belief.Kind);
+                    Add(ref hash, math.asuint(new float4(belief.Position, belief.Radius, belief.Variance)));
+                }
                 Add(ref hash, math.asuint(emotions[i].Valence));
                 Add(ref hash, math.asuint(emotions[i].Arousal));
                 Add(ref hash, math.asuint(emotions[i].SmoothedImbalance));
@@ -67,6 +81,24 @@ namespace AgentWorld
                 Add(ref hash, math.asuint(resources[i].Amount));
             }
             return ids.Length;
+        }
+
+        static void AddDangers(ref ulong hash, EntityManager em)
+        {
+            using var query = em.CreateEntityQuery(
+                ComponentType.ReadOnly<DangerId>(), ComponentType.ReadOnly<LocalTransform>(),
+                ComponentType.ReadOnly<Danger>());
+            using var ids = query.ToComponentDataArray<DangerId>(Allocator.Temp);
+            using var transforms = query.ToComponentDataArray<LocalTransform>(Allocator.Temp);
+            using var dangers = query.ToComponentDataArray<Danger>(Allocator.Temp);
+
+            foreach (int i in OrderById(ids.Reinterpret<uint>()))
+            {
+                Add(ref hash, ids[i].Value);
+                Add(ref hash, transforms[i]);
+                Add(ref hash, math.asuint(dangers[i].Radius));
+                Add(ref hash, math.asuint(dangers[i].HarmRate));
+            }
         }
 
         static NativeArray<int> OrderById(NativeArray<uint> ids)

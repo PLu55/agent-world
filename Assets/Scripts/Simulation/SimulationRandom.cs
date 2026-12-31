@@ -11,5 +11,14 @@ namespace AgentWorld
             uint state = math.hash(new uint2(seed, streamId));
             return new Random(state == 0u ? 1u : state);
         }
+
+        // Four independent standard normal numbers (Box-Muller transform).
+        public static float4 NextGaussian4(ref Random rng)
+        {
+            float4 u = rng.NextFloat4(); // in [0, 1), so 1 - u is never 0
+            math.sincos(2f * math.PI * u.zw, out float2 sin, out float2 cos);
+            float2 radius = math.sqrt(-2f * math.log(1f - u.xy));
+            return new float4(radius * cos, radius * sin);
+        }
     }
 }

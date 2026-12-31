@@ -140,24 +140,62 @@ namespace AgentWorld.Tests
             using var ids = m_Agents.ToComponentDataArray<AgentId>(Allocator.Temp);
             using var rngs = m_Agents.ToComponentDataArray<AgentRandom>(Allocator.Temp);
 
-            // Every agent draws one pair of numbers per step for its body
-            // signals, so all streams are the same number of draws from their
+            // Every agent draws the same amount per step, for its body signals
+            // and its perception, so all streams are the same number of draws from their
             // seeds. Find that number from the first agent, then check them all.
             const int maxSteps = 100000;
             int steps = 0;
             var stream = SimulationRandom.Create(seed, ids[0].Value);
             while (stream.state != rngs[0].Value.state && steps < maxSteps)
             {
-                stream.NextFloat2();
+                DrawOneStep(ref stream);
                 steps++;
             }
             for (int i = 0; i < ids.Length; i++)
             {
                 stream = SimulationRandom.Create(seed, ids[i].Value);
                 for (int step = 0; step < steps; step++)
-                    stream.NextFloat2();
+                    DrawOneStep(ref stream);
                 Assert.That(rngs[i].Value.state, Is.EqualTo(stream.state), $"agent {ids[i].Value}");
             }
+        }
+
+        static void DrawOneStep(ref Unity.Mathematics.Random stream)
+        {
+            stream.NextFloat4();
+            stream.NextUInt();
+        }
+
+        [UnityTest]
+        public IEnumerator Agents_BelieveInDangersThatExist()
+        {
+            using var dangers = m_Em.CreateEntityQuery(typeof(DangerId), typeof(Danger), typeof(LocalTransform));
+            yield return WaitUntil(() => !dangers.IsEmpty, "dangers to spawn");
+            for (int i = 0; i < 30; i++)
+                yield return null;
+            m_Em.CompleteAllTrackedJobs();
+
+            var positions = new Dictionary<uint, float2>();
+            using (var ids = dangers.ToComponentDataArray<DangerId>(Allocator.Temp))
+            using (var transforms = dangers.ToComponentDataArray<LocalTransform>(Allocator.Temp))
+            {
+                for (int i = 0; i < ids.Length; i++)
+                    positions.Add(ids[i].Value, transforms[i].Position.xz); // throws on a duplicate id
+            }
+
+            int believed = 0;
+            using var agents = m_Agents.ToEntityArray(Allocator.Temp);
+            foreach (var agent in agents)
+            {
+                foreach (var belief in m_Em.GetBuffer<AgentWorldBelief>(agent, true))
+                {
+                    if (belief.Kind != PerceptKind.Danger)
+                        continue;
+                    believed++;
+                    Assert.That(math.distance(belief.Position, positions[belief.Id]), Is.LessThan(2.5f));
+                }
+            }
+            Assert.That(believed, Is.GreaterThan(0), "no agent has noticed a danger");
         }
 
         [UnityTest]

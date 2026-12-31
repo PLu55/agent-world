@@ -15,31 +15,43 @@ namespace AgentWorld
     {
         public float Hunger;      // 0..1
         public float Energy;      // 0..1
+        public float Integrity;   // 0..1, 1 is unharmed
         public float EnergyStore; // reserve that reflexes can release; not sensed
     }
 
-    // In the components below, x is hunger and y is energy.
+    // In the components below, x is hunger, y is energy and z is integrity.
 
     // What the body reports about itself this step.
     public struct AgentBodySignals : IComponentData
     {
-        public float2 Value;      // body state plus noise, so it can leave 0..1
-        public float2 NoiseSd;    // standard deviation of the noise
+        public float3 Value;      // body state plus noise, so it can leave 0..1
+        public float3 NoiseSd;    // standard deviation of the noise
     }
 
     // The body state the agent expects to be in, which acts as its set point.
     public struct AgentBodyExpectation : IComponentData
     {
-        public float2 Value;
-        public float2 Weight;     // how much a deviation matters
+        public float3 Value;
+        public float3 Weight;     // how much a deviation matters
     }
 
     // What the agent believes about its body.
     public struct AgentBodyBelief : IComponentData
     {
+        public float3 Mean;
+        public float3 Precision;       // confidence: 1 / variance
+        public float3 SignalPrecision; // how far the agent trusts each signal
+    }
+
+    // What the agent believes about the cause of its integrity signal: normal
+    // healing or an injury going on now. Holds one integrity estimate for each
+    // explanation (x healing, y injury).
+    public struct AgentInjuryBelief : IComponentData
+    {
+        public float Probability; // of an injury going on
+        public uint Source;       // id of the danger held responsible, 0 if none
         public float2 Mean;
-        public float2 Precision;       // confidence: 1 / variance
-        public float2 SignalPrecision; // how far the agent trusts each signal
+        public float2 Variance;
     }
 
     // Summarizes the agent's beliefs about its body. Never set by hand.
