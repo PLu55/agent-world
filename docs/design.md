@@ -8,6 +8,8 @@ Dec 30, 2026 · PLux
 
 Agent World’s simulation core is in place: a spawned population of 1,000 agents with vitals, emotion state and movement, in a world with 200 food items, running on a fixed time step with seeded randomness, covered by 49 EditMode tests and 7 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
+The cognitive model follows Anil Seth and Karl Friston’s theory of active interoceptive inference: emotions come from an agent’s predictions and interpretations of its own body. None of this is built yet; the cognitive model section below describes the plan.
+
 Design goals, taken from the project’s `AGENTS.md`:
 
 - Keep simulation separate from visualization, and allow runs with no visualization at all.
@@ -49,6 +51,7 @@ Unity Mathematics is used throughout, through the Entities packages.
 - `Assets/Prefabs/`: the `Agent` prefab, used by the spawner and the authored agent, and the food prefab.
 - `AGENTS.md`: project rules for contributors and coding agents, imported by `CLAUDE.md`.
 - `docs/design.md`: a Markdown copy of this document, refreshed whenever this document changes.
+- `docs/Simulating-emotions-using-neural-networks.md`: the background discussion that the cognitive model follows.
 
 Work happens on feature branches merged into `main` through pull requests. The simulation core landed in [PR #1](https://github.com/PLu55/agent-world/pull/1).
 
@@ -196,6 +199,78 @@ A built player started with `-simSteps` runs exactly that many fixed steps witho
 
 With the Editor open, `unity command build run --target StandaloneLinux64 --output-path Builds/agent-world --confirm true` builds the player. A build also rewrites some files in `Assets/Settings` and `ProjectSettings`; don’t commit those changes.
 
+## Cognitive model: active interoceptive inference
+
+This section is a plan, not a description of existing code. An agent never reads its true body state. It senses noisy signals from its body, predicts them, and acts to keep its body near the states it expects. Emotion is what this process looks like from the inside, so no emotion is programmed by name.
+
+The theory comes from [Seth and Friston (2016)](https://doi.org/10.1098/rstb.2016.0007). It is a framework, and the paper itself says direct evidence for it is still lacking. It gives no equations for emotion, so the ones below are this project’s simplification.
+
+### From the paper to the simulation
+
+| Idea in the paper | Use in Agent World |
+| --- | --- |
+| Body states are hidden causes that must be inferred from signals | Agents sense noisy signals and hold beliefs about their body |
+| Predictions serve as the body’s set points | The expected body state is itself a prediction, and can shift ahead of a demand |
+| Precise prediction errors drive fast reflexes; turning that precision down lets planned behaviour take over | Two ways to regulate the body: reflexes inside it, and actions such as eating |
+| Emotional content depends mainly on beliefs about what causes body signals, not on the prediction errors | Affect is computed from beliefs; errors only update the beliefs |
+| Neuromodulation sets precision, which decides what counts as news | Affect acts on the rest of the mind mainly by changing precision |
+| Actions either control the body or gather information | Agents weigh both when choosing, and explore the world more than their own body |
+
+The paper doesn’t define valence. That part comes from the background discussion and from Joffily and Coricelli, below.
+
+### The loop
+
+1. **Body:** hunger, energy and later variables change through metabolism, reflexes, actions and harm. This is the true state, hidden from the agent’s mind.
+2. **Internal signals:** each body variable produces a noisy signal. The noise comes from the agent’s own random stream, so runs stay repeatable.
+3. **Beliefs:** the agent predicts each signal and corrects its belief by the prediction error. Precise signals correct it more. Later, beliefs also cover the cause of a signal, such as hunger or injury.
+4. **Expected state:** the agent predicts the state its body should be in. This is its set point, and it can shift before a demand arrives.
+5. **Reflexes:** a gap between a signal and the set point triggers fast corrections inside the body, such as releasing stored energy.
+6. **Affect:** valence and arousal summarise the agent’s beliefs about its body.
+7. **Action:** the agent picks the action it predicts will bring its body closest to the expected state, while also reducing uncertainty about the world.
+8. **Modulation:** affect changes precision, and through it attention, learning speed and the balance between reflex and planned action.
+
+The outside world is handled the same way: the agent holds beliefs about food, dangers and other agents, and corrects them from what it senses.
+
+### First version of the equations
+
+For each body variable *i*, the agent holds a belief μ with precision π (its confidence). It predicts the next value from expected metabolism *m* and process noise *q*, then corrects the prediction with the signal *o*:
+
+```math
+\hat\mu_i = \mu_i + m_i\,\Delta t, \qquad \hat\pi_i = \left(\pi_i^{-1} + q_i\,\Delta t\right)^{-1}
+```
+
+```math
+\mu_i \leftarrow \hat\mu_i + \frac{\pi_{o,i}}{\hat\pi_i + \pi_{o,i}}\,(o_i - \hat\mu_i), \qquad \pi_i \leftarrow \hat\pi_i + \pi_{o,i}
+```
+
+The believed imbalance *D* measures how far the believed body is from its expected state *b\**, with a weight *w* for how much each variable matters:
+
+```math
+D = \tfrac{1}{2}\sum_i w_i\,(\mu_i - b_i^{*})^2
+```
+
+- **Valence** is the smoothed negative rate of change of *D*. Things getting better than before feels good, even while the agent is still hungry. This adapts [Joffily and Coricelli (2013)](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3681730/), who use the whole free energy; leaving out the prediction errors keeps affect based on beliefs.
+- **Arousal** is proposed to follow the size of the expected bodily demand and the uncertainty about it.
+- **Reward** for learning is the drop in *D*, as in homeostatic reinforcement learning. Reward therefore comes from the agent’s own body, not from an outside score.
+- **Simplification:** the agent keeps what it believes its body is and what it expects its body to be as separate values. In the full theory both belong to one hierarchy of predictions.
+
+### Design rules
+
+- **Keep the body hidden.** Only metabolism, reflexes, actions and the signal system may read or write the true body state. Beliefs, affect and decisions use signals and beliefs only.
+- **Don’t program named emotions.** Fear, hope or curiosity are labels for analysing results. No system may branch on them.
+- **Affect must do something.** An affective state counts only if changing it changes behaviour, learning or attention.
+- **Start simple, then learn.** The first models use the equations above, which can be tested exactly. Neural networks replace them later behind the same components.
+- **Claim only function.** The project studies mechanisms that work like emotions. It makes no claim that agents feel anything.
+
+### What changes in the current code
+
+| Now | Planned |
+| --- | --- |
+| `AgentVitals` can be read by any system | It becomes the hidden body state |
+| `AgentEmotion` is set by hand and never changes | It is computed from beliefs, and its authored values are removed |
+| Nothing uses `AgentRandom` | It supplies the noise in body signals |
+| The world holds only food | It also holds dangers, so that harm can be predicted |
+
 ## Testing and tooling
 
 All 49 EditMode tests and 7 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
@@ -248,7 +323,7 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 ### Limitations
 
 - **Placeholder behaviour.** Movement is a one-dimensional bounce between x = −4 and x = 4, and metabolism uses fixed linear rates.
-- **Emotion is static.** `AgentEmotion` is baked but no system reads or updates it.
+- **Emotion is static.** `AgentEmotion` is baked but no system reads or updates it. Milestone 2 will compute it from the agent’s body beliefs.
 - **Random streams are unused.** Seeding works, but no behaviour draws from the streams yet.
 - **Presentation only smooths motion.** Agents look the same whatever their vitals or emotion, and an agent that jumps to a new place would be drawn sliding there for one step.
 - **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data.
@@ -263,22 +338,26 @@ The current agent behaviour is a placeholder that proves the pipeline end to end
 - Will the world stay 2D? Agents start on a ground plane, but full 3D movement isn’t ruled out.
 - What target population size should performance work aim for? The spawner’s default is 1,000 agents.
 - Is cross-machine determinism a requirement, or only same-machine reproducibility?
+- Which body variables should come after hunger and energy? Physical integrity is needed for harm; fatigue, temperature and social need are candidates.
+- How should an agent work out when to shift its expected body state ahead of a demand? Milestone 2 starts with fixed values.
 
 ## Future developments: milestones
 
-Milestones 0 and 1 are done; five further milestones are proposed, each adding one cognitive capability on top of the last. The order and scope are a first draft, and no dates are set.
+Milestones 0 and 1 are done; seven further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
 
-**Five proposed milestones build on the finished simulation core and world.** The order is proposed, and no dates are set.
+**Seven proposed milestones build from body and emotion to social life.** The order is proposed, and no dates are set.
 
 | Milestone | Status | Scope | Done when |
 | --- | --- | --- | --- |
 | M0 · Simulation core | Done · PR #1 | Assemblies, fixed time step, seeded random streams, 16 EditMode tests | Merged to main |
 | M1 · World, population and headless runs | Done · PRs #3–#6 | Agent spawner, resources in the world, presentation layer, headless runner with a seed argument | A seeded headless run of a spawned population repeats exactly |
-| M2 · Perception | Next | Agents sense nearby agents and resources through a spatial index | Perception results are tested and deterministic |
-| M3 · Decision-making | Proposed | Needs-based choice of actions such as eat, rest and explore, using vitals and random streams | Agents keep their vitals in range with no scripted paths |
-| M4 · Emotion and memory | Proposed | Appraisal updates valence and arousal; agents remember places and events | Tests show emotion and memory changing choices |
-| M5 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
-| M6 · Learning | Proposed | Agents learn the value of actions from outcomes, as a replaceable model | A learned policy beats the fixed policy in a set scenario |
+| M2 · Body and interoception | Next | Hidden body state, noisy internal signals, body beliefs, and emotion computed from them | Beliefs track the hidden body and emotion follows from them, in repeatable tests |
+| M3 · Perception and world beliefs | Proposed | Agents sense nearby agents, food and dangers, and hold beliefs about them | Perception and world beliefs are tested and deterministic |
+| M4 · Action by active inference | Proposed | Agents eat, rest, explore or flee by predicting the effects on body and world | Agents keep their bodies in range and act before a need becomes urgent |
+| M5 · Affective dynamics and memory | Proposed | Fast emotions and slow moods that tune learning and exploration; memory of places and events | Changing the affective state changes behaviour in a controlled test |
+| M6 · Learning | Proposed | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
+| M7 · Emergence experiments | Proposed | Record internal states, look for emotion-like patterns, and intervene on them | A repeatable experiment shows whether such states emerge |
+| M8 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
 
 Each milestone ends with tests for its new systems, a determinism check with a fixed seed, and zero console errors.
 
@@ -291,35 +370,53 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 - [x] PlayMode test that runs the scene and checks a seeded run repeats exactly
 - [x] Decide whether to keep or remove Unity Physics (removed, because nothing used it)
 
-### M2 · Perception
+### M2 · Body and interoception
 
-- [ ] Spatial index for nearby agents and resources
-- [ ] Perception components that hold what each agent currently senses
+- [ ] Body state with an expected value and importance for each variable, hidden from cognition
+- [ ] Noisy internal signals drawn from each agent’s random stream
+- [ ] Body beliefs with precision, corrected by prediction errors
+- [ ] Energy store and a reflex that releases it when the energy signal falls below its set point
+- [ ] Valence and arousal computed from beliefs instead of authored, and included with the beliefs in the headless checksum
+
+### M3 · Perception and world beliefs
+
+- [ ] Spatial index for nearby agents, resources and dangers
+- [ ] Dangers in the world that can harm the body
 - [ ] Perception range and limits set per agent at authoring time
+- [ ] Beliefs about the world, and about what causes a body signal, corrected the same way as body beliefs
 
-### M3 · Decision-making
+### M4 · Action by active inference
 
-- [ ] Needs derived from vitals, such as hunger and energy
-- [ ] Action selection between eat, rest and explore, drawing on each agent’s random stream
+- [ ] Prediction of how each action changes the body and the world, with set points that shift ahead of a demand
+- [ ] Choice between eat, rest, explore and flee by expected body state and expected information
+- [ ] Eating that uses up food, and food that grows back
 - [ ] Movement driven by the chosen action instead of the placeholder bounce
 
-### M4 · Emotion and memory
+### M5 · Affective dynamics and memory
 
-- [ ] Appraisal system that updates valence and arousal from events
+- [ ] Affect with several time scales, from fast reactions to slow moods, as a small continuous-time recurrent network
+- [ ] Affect that changes precision, and through it attention, learning, exploration and the balance between reflex and action
 - [ ] Per-agent memory of places and events, stored in dynamic buffers
-- [ ] Emotion and memory as inputs to decision-making
-
-### M5 · Social interaction
-
-- [ ] Relationship state between pairs of agents
-- [ ] Signals agents send and perceive
-- [ ] Social influence on emotion and choices
+- [ ] Test that changes the affective state directly and measures the effect on behaviour
 
 ### M6 · Learning
 
-- [ ] Learning model that updates action values from outcomes
-- [ ] Interface that lets learning and fixed policies be swapped
+- [ ] Neural models of the body and the world, trained by prediction error
+- [ ] Action learning from homeostatic reward
+- [ ] Interface that lets fixed and learned models be swapped
 - [ ] Scenario for comparing learned and fixed behaviour
+
+### M7 · Emergence experiments
+
+- [ ] Recording of internal states and behaviour over a run
+- [ ] Analysis of those states with PCA and clustering, outside the simulation
+- [ ] Interventions that change one internal state and compare matched seeded runs, such as making body signals too noisy to trust
+
+### M8 · Social interaction
+
+- [ ] Relationship state between pairs of agents
+- [ ] Signals agents send and perceive
+- [ ] Beliefs about other agents, and social influence on affect and choices
 
 ### Cross-cutting work
 
