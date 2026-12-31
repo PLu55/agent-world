@@ -12,7 +12,7 @@ namespace AgentWorld
     public partial struct AgentMovementSystem : ISystem
     {
         // Agents stay on the ground, inside a square around the origin.
-        public const float WorldHalfSize = 95f;
+        public const float WorldHalfSize = 195f;
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)

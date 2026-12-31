@@ -385,15 +385,15 @@ namespace AgentWorld.Tests
             var environment = m_World.CreateSystemManaged<EnvironmentSystemGroup>();
             environment.AddSystemToUpdateList(m_World.CreateSystem<ResourceGrowthSystem>());
             var rng = new Unity.Mathematics.Random(3u);
-            for (uint id = 1; id <= 200; id++)
+            for (uint id = 1; id <= 890; id++)
             {
-                var food = AgentTestWorld.AddFood(m_Em, id, rng.NextFloat2(-90f, 90f));
+                var food = AgentTestWorld.AddFood(m_Em, id, rng.NextFloat2(-190f, 190f));
                 m_Em.SetComponentData(food, new Resource { Amount = 1f, Capacity = 1f, GrowthRate = 0.2f });
             }
-            for (uint id = 1; id <= 40; id++)
-                AgentTestWorld.AddDanger(m_Em, id, rng.NextFloat2(-90f, 90f));
+            for (uint id = 1; id <= 180; id++)
+                AgentTestWorld.AddDanger(m_Em, id, rng.NextFloat2(-190f, 190f));
             for (uint id = 1; id <= 50; id++)
-                AddWalker(id, position: rng.NextFloat2(-90f, 90f));
+                AddWalker(id, position: rng.NextFloat2(-190f, 190f));
 
             using var query = m_Em.CreateEntityQuery(typeof(AgentBody), typeof(AgentAction), typeof(AgentMovement));
             double3 sum = 0.0;

@@ -31,7 +31,7 @@ namespace AgentWorld
         public float LastSeen;      // simulation time in seconds
 
         public const float CellSize = 10f;
-        public const int CellsPerSide = 20; // covers 200 x 200 units around the origin
+        public const int CellsPerSide = 40; // covers 400 x 400 units around the origin
         public const float OutdatedTime = 120f;
         const float Never = -1e6f;
 
