@@ -6,7 +6,7 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 1,300 food items and 180 dangers, running on a fixed time step with seeded randomness, covered by 156 EditMode tests and 17 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 1,300 food items and 180 dangers, running on a fixed time step with seeded randomness, covered by 180 EditMode tests and 17 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
 The cognitive model follows Anil Seth and Karl Friston’s theory of active interoceptive inference: emotions come from an agent’s predictions and interpretations of its own body. The body, its signals, beliefs about it, emotion, perception, beliefs about the world, action, mood and memory are built. Small neural networks can replace the fixed models of body and world, and learn habits.
 
@@ -42,7 +42,7 @@ Unity Mathematics is used throughout, through the Entities packages.
 - `Assets/Scripts/Environment/`: the `AgentWorld.Environment` assembly, holding the world around the agents, such as resources and dangers.
 - `Assets/Scripts/Agents/`: the `AgentWorld.Agents` assembly, split into `Authoring/`, `Components/` and `Systems/`.
 - `Assets/Scripts/Presentation/`: the `AgentWorld.Presentation` assembly, which smooths how agents are drawn.
-- `Assets/Scripts/Headless/`: the `AgentWorld.Headless` assembly, which runs a built player from the command line without rendering.
+- `Assets/Scripts/Headless/`: the `AgentWorld.Headless` assembly, which runs a built player from the command line without rendering, records what goes on in the agents, and intervenes on them.
 - `Assets/Tests/EditMode/`: the `AgentWorld.Tests.EditMode` test assembly, built only in the Editor.
 - `Assets/Tests/PlayMode/`: the `AgentWorld.Tests.PlayMode` test assembly, which tests the real `MainWorld` and `LearningWorld` scenes.
 - `Assets/Scenes/MainWorld.unity`: the main scene, where agents use fixed models, with its sub-scene `Assets/Scenes/MainWorld/AgentSubScene.unity`.
@@ -53,6 +53,7 @@ Unity Mathematics is used throughout, through the Entities packages.
 - `AGENTS.md`: project rules for contributors and coding agents, imported by `CLAUDE.md`.
 - `docs/design.md`: a Markdown copy of this document, refreshed whenever this document changes.
 - `docs/Simulating-emotions-using-neural-networks.md`: the background discussion that the cognitive model follows.
+- `tools/emergence/`: Python scripts that run the emergence experiment and analyse its recordings, with their own tests. They need NumPy, which does the matrix arithmetic.
 
 Work happens on feature branches merged into `main` through pull requests. The simulation core landed in [PR #1](https://github.com/PLu55/agent-world/pull/1).
 
@@ -64,12 +65,12 @@ Code is split into five runtime assemblies and two test assemblies with one-way 
 
 ```mermaid
 flowchart TD
-    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 156 EditMode tests<br/>Calls Step functions, runs test worlds"]
+    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 180 EditMode tests<br/>Calls Step functions, runs test worlds"]
     PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>17 PlayMode tests in the two real scenes<br/>Loading, spawning, behaviour, exact repeats"]
     Agents["<b>AgentWorld.Agents</b><br/>Components: action, body, beliefs, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: body, perception, beliefs, action"]
     Environment["<b>AgentWorld.Environment</b><br/>Food and dangers, with authoring<br/>Systems: spawning and food regrowth"]
     Simulation["<b>AgentWorld.Simulation</b><br/>SimulationConfig and its authoring<br/>SimulationRandom: seeded streams"]
-    Headless["<b>AgentWorld.Headless</b><br/>Command-line runs without rendering<br/>Exact step counts, result checksum"]
+    Headless["<b>AgentWorld.Headless</b><br/>Command-line runs without rendering<br/>Exact steps, recording, interventions"]
     Presentation["<b>AgentWorld.Presentation</b><br/>Smooths drawn motion between steps<br/>Reads the simulation, never changes it"]
     ECS["<b>Unity ECS packages</b><br/>Entities and Entities.Hybrid<br/>Transforms, Mathematics<br/>Burst, Collections"]
     EditMode --> Agents
@@ -169,6 +170,7 @@ An agent is one entity carrying seventeen agent components and five buffers plus
 | `SpatialIndex` (singleton) | Agents, food and dangers by grid cell of 5 × 5 units | `SpatialIndexSystem` |
 | `SimulationConfig` (singleton) | `Seed` (uint), the root seed for all random streams | `SimulationConfigAuthoring` baker |
 | `AgentFeatures` (singleton) | The scene’s feature switches: learned models, affect modulation and event memory | `AgentFeaturesAuthoring` baker |
+| `AgentIntervention` (singleton buffer) | An experiment’s changes: which internal state, the value, and the time it starts | `HeadlessRunner` |
 
 Authoring happens in the sub-scene. `AgentAuthoring` exposes speed, the body at birth, its set points and weights, the signal noise and the limits of perception in the Inspector, and its baker clamps each to its range. `SimulationConfigAuthoring` exposes the seed (currently 1).
 
@@ -206,14 +208,15 @@ Resources are updated before agents, in `EnvironmentSystemGroup`: `ResourceSpawn
 10. `AgentWorldBeliefSystem`: predicts and corrects beliefs about where things are, and remembers how much food each place holds.
 11. `AgentBodyBeliefSystem`: predicts the body, corrects the prediction with the signals, and infers whether an injury is going on.
 12. `AgentAffectSystem`: computes valence and arousal from the beliefs, and updates mood.
-13. `AgentModulationSystem`: turns emotion and mood into a speed of learning, a choice precision, a value of information, attention and a strength of reflexes. Perception and the reflex use them from the next step.
-14. `AgentMemorySystem`: remembers events that felt strongly good or bad, and where they happened.
-15. `AgentLearningSystem`: trains the networks of agents that use learned models.
-16. `AgentActionSystem`: lets each agent choose what to do every 15 steps, follow its choice in between, and shift its energy set point.
-17. `AgentMovementSystem`: moves the agent by speed × time step, keeps it inside the world, and turns its forward (+Z) side to face its direction. Turns are instant: they take one fixed step.
-18. `AgentEatingSystem`: moves food into the bodies of agents that eat within reach. Agents at the same item share it equally.
+13. `AgentInterventionSystem`: in experiments only, changes one internal state of every agent from a given time on. Without an `AgentIntervention` buffer it doesn’t run.
+14. `AgentModulationSystem`: turns emotion and mood into a speed of learning, a choice precision, a value of information, attention and a strength of reflexes. Perception and the reflex use them from the next step.
+15. `AgentMemorySystem`: remembers events that felt strongly good or bad, and where they happened.
+16. `AgentLearningSystem`: trains the networks of agents that use learned models.
+17. `AgentActionSystem`: lets each agent choose what to do every 15 steps, follow its choice in between, and shift its energy set point.
+18. `AgentMovementSystem`: moves the agent by speed × time step, keeps it inside the world, and turns its forward (+Z) side to face its direction. Turns are instant: they take one fixed step.
+19. `AgentEatingSystem`: moves food into the bodies of agents that eat within reach. Agents at the same item share it equally.
 
-Most rules are static functions, which the tests call directly. Perception, world beliefs and choice run as parallel jobs, and their results don’t depend on the order of the work. Choice, movement and eating run last, so that they use the current step’s beliefs. Steps 7–16 wait for a `SimulationConfig`, because the random streams are unseeded without one.
+Most rules are static functions, which the tests call directly. Perception, world beliefs and choice run as parallel jobs, and their results don’t depend on the order of the work. Choice, movement and eating run last, so that they use the current step’s beliefs. Steps 7–17 wait for a `SimulationConfig`, because the random streams are unseeded without one.
 
 ## Time and determinism
 
@@ -250,6 +253,18 @@ A built player started with `-simSteps` runs exactly that many fixed steps witho
 - **Steps:** steps run as fast as possible and don’t depend on real time. No step runs before the seed is set.
 - **Checksum:** covers every agent’s exact position, rotation, movement, body, signals, beliefs, emotion and random state, every resource’s position and amount, and every danger, in id order. Two runs with the same checksum ended in the same state. The value above changes whenever the simulation’s rules or scene change.
 - **Exit codes:** 0 for a finished run, 1 for a failure, 2 for bad arguments.
+
+A run can also record the agents and intervene on them:
+
+```bash
+./agent-world -batchmode -nographics -logFile - -simSteps 36000 -simSeed 1 -simScene LearningWorld \
+  -simRecord run.csv -simRecordEvery 60 -simIntervene signalNoise=10@180
+```
+
+- **Scene:** `-simScene` picks a scene of the build. Without it, `MainWorld` runs.
+- **Recording:** `-simRecord` writes one row per agent and sample, in id order: the true body, its signals, the beliefs about it, affect, modulation, action, what the agent knows of and its habits. A sample is taken every 60 steps unless `-simRecordEvery` says otherwise. Recording doesn’t change the run.
+- **Description:** a `.json` file with the same name holds the seed, scene, interventions and checksum. It is written last, so a recording without one is incomplete.
+- **Interventions:** `-simIntervene` takes a state, a value and a start in seconds, and can be given several times. `signalNoise` and `signalTrust` multiply the noise of the body’s signals and the precision the agent gives them. `valence`, `arousal`, `moodValence` and `moodArousal` hold that state at the value. Until the start, the run is exactly the same as one without the intervention.
 
 With the Editor open, `unity command build run --target StandaloneLinux64 --output-path Builds/agent-world --confirm true` builds the player. A build also rewrites some files in `Assets/Settings` and `ProjectSettings`; don’t commit those changes.
 
@@ -470,9 +485,50 @@ With typical bodies, learning lowers it from 0.046 to 0.021. With food only in t
 
 A step with 1,000 agents in `MainWorld` takes 1.1 ms with learned models and 0.7 ms with fixed ones.
 
+### Built in Milestone 7
+
+**Question.** Do emotion-like states arise that nobody programmed? Valence, arousal, mood and modulation come from written formulas, so finding them again would prove nothing. They are left out of the search, which uses beliefs about the body, the chance of an injury, the outlook, known food and dangers, and habits.
+
+**Experiment.** Six worlds of 1,001 agents run for 10 minutes in `MainWorld` and in `LearningWorld`, without an intervention and with each of seven. Interventions start at 3 minutes. The analysis describes the states with PCA and sorts them into groups with k-means. Groups are found in three worlds and judged in the other three. All four questions must get a yes, and the limits were set before the full runs:
+
+| Question | Needed | `MainWorld` | `LearningWorld` |
+| --- | --- | --- | --- |
+| Structure: are there separate groups? | Silhouette above that of data without groups | Yes: 0.31 against 0.25 | Yes: 0.41 against 0.19 |
+| Structure: are they the same in other worlds? | Agreement of 0.8 | Yes: 0.85 | Yes: 0.99 |
+| Persistence: do they last? | Half of the excess over chance left after 10 s | No: 0.08 | No: 0.09 |
+| Function: do they tell what an agent does 10 s later, beyond its body, action and known food? | 0.01 bits | No: 0.001 | No: 0.001 |
+| Cause: does changing an internal state change behaviour? | A clear effect on actions | Yes: 7 of 7 | Yes: 7 of 7 |
+
+**Result.** Emotion-like states have not been shown to emerge. The groups are mainly needy and satisfied bodies. They come and go with meals, within about 10 seconds, and say almost nothing that the body doesn’t already say. Only mood lasts, and it was designed to.
+
+**Interventions.** The first row is the average imbalance of the true bodies from 4 to 10 minutes. The others are the matched difference from it, with the 95% confidence interval over the six worlds:
+
+| Condition | `MainWorld` | `LearningWorld` |
+| --- | --- | --- |
+| No intervention | 0.032 | 0.016 |
+| Body signals 10 times as noisy | −0.0092 ± 0.0007 | +0.2635 ± 0.0013 |
+| The same, and the agent knows it | −0.0125 ± 0.0006 | +0.0746 ± 0.0051 |
+| Arousal held at 0.05 | −0.0009 ± 0.0007 | +0.0069 ± 0.0002 |
+| Arousal held at 0.9 | +0.0023 ± 0.0005 | −0.0026 ± 0.0001 |
+| Valence held at −0.9 | −0.0020 ± 0.0008 | −0.0022 ± 0.0003 |
+| Mood valence held at −0.9 | −0.0101 ± 0.0005 | −0.0002 ± 0.0001 |
+| Mood valence held at 0.9 | +0.0003 ± 0.0010 | −0.0043 ± 0.0003 |
+
+Learned models depend on signals the agent can trust. With noisy signals, imbalance in `LearningWorld` rises from 0.016 to 0.28, while agents with fixed models do slightly better than before, as they explore less and eat more. Learning agents that know their signals are noisy keep their bodies closer to the set points than those that don’t, but their beliefs drift further from the truth. The reason has not been tested; a likely one is that the body network learns from errors that are mostly noise.
+
+**What the result doesn’t say.** Cause is a weak test here, because affect was built to change behaviour. The result holds for these agents, whose affect follows fixed equations. A trainable affect network, left for later in Milestone 5, would be the next thing to put through the same experiment.
+
+**Running it again.** The runs take about 20 minutes and 5 GB, and the analysis under a minute. It prints its report and saves it beside the recordings:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r tools/emergence/requirements.txt
+python3 tools/emergence/run.py Builds/agent-world --parallel 5
+.venv/bin/python tools/emergence/analyze.py Recordings/emergence
+```
+
 ## Testing and tooling
 
-All 156 EditMode tests and 17 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+All 180 EditMode tests and 17 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
 
 | Test fixture | Tests | What it covers |
 | --- | --- | --- |
@@ -483,7 +539,7 @@ All 156 EditMode tests and 17 PlayMode tests pass in Unity 6000.7.1f1. The EditM
 | `SimulationRandomTests` | 4 | Same seed and stream repeat, different seeds or streams differ, zero inputs give a valid state |
 | `AgentRandomSeedingSystemTests` | 3 | Seeding from seed and id, no reseeding of a used stream, no seeding without a config |
 | `AgentSpawnSystemTests` | 7 | Count and unique ids, spawn area, spawning once, waiting for a config, several spawners, repeatable placement that doesn’t depend on population size |
-| `HeadlessRunTests` | 14 | Command-line arguments, exact repeats for a seed, no dependence on how steps are split across frames, checksum changes with seed, steps, population, resources, beliefs, affect and memory |
+| `HeadlessRunTests` | 27 | Command-line arguments, exact repeats for a seed, no dependence on how steps are split across frames, checksum changes with seed, steps, population, resources, beliefs, affect and memory |
 | `ResourceSpawnSystemTests` | 4 | Count and unique ids, spawning once, spawn area, placement that depends on the seed but not on the count, placement independent of agents |
 | `MotionSmoothingTests` | 10 | Blend factor and its limits, new agents drawn in place, drawing between the last two steps, eyes attached to the drawn body, simulation unchanged by drawing |
 | `InteroceptionTests` | 12 | Signal noise, reflex and its limits, belief prediction and correction, valence and arousal, beliefs tracking the hidden body, beliefs and affect blind to the body except through signals |
@@ -495,6 +551,7 @@ All 156 EditMode tests and 17 PlayMode tests pass in Unity 6000.7.1f1. The EditM
 | `MemoryUseTests` | 1 | Steps leave no temporary memory behind |
 | `LearningTests` | 11 | Learning along the gradient, learning an unusual body and where food is, habits that follow reward and steer choice, speed set by emotion, fixed models that never learn, learned models that beat fixed ones, exact repeats |
 | `AgentFeaturesTests` | 6 | Models that reach every agent and follow changes, agents that keep their own without the singleton, affect modulation and event memory on and off |
+| `RecordingTests` | 11 | Rows in agent order, recorded values that match the agents, exact repeats, runs unchanged by recording, interventions that leave a run alone until they start and then hold or scale a state |
 
 Tests of systems create their own `World`, add only the systems under test, and set the time step by hand, so they never depend on the Editor’s world or frame rate.
 
@@ -540,7 +597,7 @@ Agents now live from what they find in their world; the limits below are known a
 - **Agents pass through each other.** Nothing keeps them apart, so groups at food overlap.
 - **Affect shapes only part of the mind.** It reaches the other systems only through the modulation values, and its equations are fixed, not learned. Its effects on attention and the reflex have not been shown to help agents.
 - **Presentation only smooths motion.** Agents look the same whatever their body state or emotion, and an agent that jumps to a new place would be drawn sliding there for one step.
-- **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data. It always runs `MainWorld`, the first scene in the build.
+- **Headless runs need a player build.** The Editor has no headless entry point.
 - **Uniform population.** Every spawned agent has the prefab’s speed, body and senses. Agents differ only in where they start and in their random streams.
 - **Id collisions are possible.** `AgentId` is a 32-bit hash for authored agents, so one could in rare cases match another agent’s id and share its random stream. Nothing checks that spawner id ranges don’t overlap.
 - **Determinism is single-machine.** Results are not verified across machines, operating systems or CPU architectures.
@@ -555,7 +612,7 @@ Agents now live from what they find in their world; the limits below are known a
 
 ## Future developments: milestones
 
-Milestones 0 to 6 are done. Two further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
+Milestones 0 to 6 are done, and Milestone 7 is built but not merged yet. One further milestone is proposed. The milestones follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
 
 **Seven milestones build from body and emotion to social life.** The order is proposed, and no dates are set.
 
@@ -568,7 +625,7 @@ Milestones 0 to 6 are done. Two further milestones are proposed. They follow act
 | M4 · Action by active inference | Done · PR #14 | Agents eat, rest, explore or flee by predicting the effects on body and world | Agents keep their bodies in range and act before a need becomes urgent |
 | M5 · Affective dynamics and memory | Done · PR #17 | Fast emotions and slow moods that tune learning and exploration; memory of places and events | Changing the affective state changes behaviour in a controlled test |
 | M6 · Learning | Done · PR #19 | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
-| M7 · Emergence experiments | Proposed | Record internal states, look for emotion-like patterns, and intervene on them | A repeatable experiment shows whether such states emerge |
+| M7 · Emergence experiments | Built, not merged yet | Record internal states, look for emotion-like patterns, and intervene on them | A repeatable experiment shows whether such states emerge |
 | M8 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
 
 Each milestone ends with tests for its new systems, a determinism check with a fixed seed, and zero console errors.
@@ -622,9 +679,9 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 
 ### M7 · Emergence experiments
 
-- [ ] Recording of internal states and behaviour over a run
-- [ ] Analysis of those states with PCA and clustering, outside the simulation
-- [ ] Interventions that change one internal state and compare matched seeded runs, such as making body signals too noisy to trust
+- [x] Recording of internal states and behaviour over a run
+- [x] Analysis of those states with PCA and clustering, outside the simulation
+- [x] Interventions that change one internal state and compare matched seeded runs, such as making body signals too noisy to trust
 
 ### M8 · Social interaction
 
@@ -634,6 +691,6 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 
 ### Cross-cutting work
 
-- [ ] Logging and export of run data for analysis
+- [x] Logging and export of run data for analysis
 - [ ] Profiling as the population grows
 - [x] Update the Unity CLI to the latest version

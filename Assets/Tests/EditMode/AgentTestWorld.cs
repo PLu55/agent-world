@@ -31,6 +31,7 @@ namespace AgentWorld.Tests
             group.AddSystemToUpdateList(world.CreateSystem<AgentWorldBeliefSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentBodyBeliefSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentAffectSystem>());
+            group.AddSystemToUpdateList(world.CreateSystem<AgentInterventionSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentModulationSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentMemorySystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentLearningSystem>());

@@ -31,12 +31,44 @@ namespace AgentWorld.Tests
             Assert.That(options.Seed, Is.Null);
         }
 
+        [Test]
+        public void Options_ReadRecordingAndInterventions()
+        {
+            var args = new[]
+            {
+                "-simSteps", "5", "-simScene", "LearningWorld", "-simRecord", "a/run.csv",
+                "-simIntervene", "signalNoise=10@300", "-simIntervene", "valence=-0.5"
+            };
+
+            Assert.That(HeadlessOptions.TryParse(args, out var options), Is.True);
+            Assert.That(options.Scene, Is.EqualTo("LearningWorld"));
+            Assert.That(options.RecordPath, Is.EqualTo("a/run.csv"));
+            Assert.That(options.RecordInterval, Is.EqualTo(HeadlessOptions.DefaultRecordInterval));
+            Assert.That(options.Interventions, Is.EqualTo(new[]
+            {
+                new AgentIntervention { Target = InterventionTarget.SignalNoise, Value = 10f, Start = 300f },
+                new AgentIntervention { Target = InterventionTarget.Valence, Value = -0.5f }
+            }));
+        }
+
         [TestCase("-simSteps")]
         [TestCase("-simSteps", "0")]
         [TestCase("-simSteps", "-5")]
         [TestCase("-simSteps", "many")]
         [TestCase("-simSeed", "1")]
         [TestCase("-simSteps", "5", "-simSeed", "-1")]
+        [TestCase("-simScene", "LearningWorld")]
+        [TestCase("-simSteps", "5", "-simScene")]
+        [TestCase("-simSteps", "5", "-simRecord", "run.txt")]
+        [TestCase("-simSteps", "5", "-simRecordEvery", "60")]
+        [TestCase("-simSteps", "5", "-simRecord", "run.csv", "-simRecordEvery", "0")]
+        [TestCase("-simSteps", "5", "-simIntervene")]
+        [TestCase("-simSteps", "5", "-simIntervene", "joy=1")]
+        [TestCase("-simSteps", "5", "-simIntervene", "arousal")]
+        [TestCase("-simSteps", "5", "-simIntervene", "arousal=1.5")]
+        [TestCase("-simSteps", "5", "-simIntervene", "arousal=NaN")]
+        [TestCase("-simSteps", "5", "-simIntervene", "arousal=0.5@-1")]
+        [TestCase("-simSteps", "5", "-simIntervene", "arousal=0.5@")]
         public void Options_RejectBadArguments(params string[] args)
         {
             Assert.Throws<ArgumentException>(() => HeadlessOptions.TryParse(args, out _));

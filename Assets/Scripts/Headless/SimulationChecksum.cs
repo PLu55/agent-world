@@ -148,7 +148,7 @@ namespace AgentWorld
             }
         }
 
-        static NativeArray<int> OrderById(NativeArray<uint> ids)
+        internal static NativeArray<int> OrderById(NativeArray<uint> ids)
         {
             // Id in the high half, array index in the low half.
             using var keys = new NativeList<ulong>(ids.Length, Allocator.Temp);
