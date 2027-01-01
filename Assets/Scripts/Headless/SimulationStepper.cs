@@ -11,15 +11,15 @@ namespace AgentWorld
         readonly World m_World;
         readonly FixedStepSimulationSystemGroup m_Group;
         readonly IRateManager m_RateManager;
-        readonly float m_Timestep;
 
         public int StepsDone { get; private set; }
+        public float Timestep { get; } // seconds
 
         public SimulationStepper(World world)
         {
             m_World = world;
             m_Group = world.GetExistingSystemManaged<FixedStepSimulationSystemGroup>();
-            m_Timestep = m_Group.Timestep;
+            Timestep = m_Group.Timestep;
             m_RateManager = m_Group.RateManager;
             m_Group.RateManager = null; // one group update = one step
             m_Group.Enabled = false;
@@ -31,7 +31,7 @@ namespace AgentWorld
             for (int i = 0; i < steps; i++)
             {
                 StepsDone++;
-                m_World.PushTime(new TimeData(StepsDone * (double)m_Timestep, m_Timestep));
+                m_World.PushTime(new TimeData(StepsDone * (double)Timestep, Timestep));
                 m_Group.Update();
                 m_World.PopTime();
             }
