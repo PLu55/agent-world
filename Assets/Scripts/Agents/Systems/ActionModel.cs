@@ -15,6 +15,7 @@ namespace AgentWorld
         public float FoodGrowth;   // units per second
         public float SearchTime;   // seconds from arrival until eating can start
         public float Information;  // expected gain in knowledge of the world
+        public float Relief;       // what memories of events there lead it to expect
     }
 
     // What the agent believes when it looks ahead.
@@ -26,20 +27,30 @@ namespace AgentWorld
         public float3 SetPoint, Weight;
         public float UnknownInjury;        // probability of being hurt here by something unseen
         public NativeArray<AgentWorldBelief> World;
+        public AgentModulation Modulation;
     }
 
     // Predicts what an action does to the body and scores it by its expected
-    // free energy: expected bodily imbalance minus expected information gain.
+    // free energy: expected bodily imbalance minus expected information gain
+    // and the relief that memories promise.
     // Lower is better. Uses the agent's beliefs only.
     public static class ActionModel
     {
         public const int Horizon = 40;               // seconds, in steps of one
         public const float TailWeight = 10f;         // seconds the final state is assumed to last
-        public const float InformationValue = 0.004f; // imbalance worth accepting per map cell learned
+        public const float InformationValue = 0.004f; // imbalance worth accepting per map cell learned, in a neutral mood
+        public const float EventValue = 0.3f;        // weight of remembered relief
         public const float UnseenDangerRadius = 1.5f;
         const float DangerMargin = 0.3f;
 
         public static float ExpectedFreeEnergy(in ActionOption option, in ActionContext context)
+        {
+            float gain = context.Modulation.InformationValue * option.Information + EventValue * option.Relief;
+            return ExpectedImbalance(option, context) - gain * (1f - option.Wait / Horizon);
+        }
+
+        // Average bodily imbalance over the time ahead.
+        public static float ExpectedImbalance(in ActionOption option, in ActionContext context)
         {
             float firstLeg = math.distance(context.Position, option.Waypoint);
             float path = firstLeg + math.distance(option.Waypoint, option.Target);
@@ -79,8 +90,7 @@ namespace AgentWorld
                 imbalance = AgentAffectSystem.Imbalance(body, context.SetPoint, context.Weight);
                 sum += imbalance;
             }
-            return (sum + TailWeight * imbalance) / (Horizon + TailWeight) 
-                - InformationValue * option.Information * (1f - option.Wait / Horizon);
+            return (sum + TailWeight * imbalance) / (Horizon + TailWeight);
         }
 
         // How likely the agent is to be hurt at a position.

@@ -24,6 +24,7 @@ namespace AgentWorld
         // slowly comes to expect all of the food again.
         public const float ShareLearningTime = 1f;
         public const float ShareRecoveryTime = 300f;
+        public const float PlaceLearningTime = 1f; // seconds in view
         const float CrowdRadius = 1.5f * AgentEatingSystem.Reach;
         const float Appetite = 0.05f; // believed hunger below which small meals mean nothing
 
@@ -52,25 +53,26 @@ namespace AgentWorld
 
             void Execute(ref DynamicBuffer<AgentWorldBelief> beliefs, ref DynamicBuffer<AgentPlaceBelief> places,
                 in DynamicBuffer<AgentPercept> percepts, in AgentPerception senses, in LocalTransform transform,
-                in AgentAction action, in AgentBodyBelief body)
+                in AgentAction action, in AgentBodyBelief body, in AgentModulation modulation)
             {
                 Predict(beliefs, DeltaTime);
                 for (int i = 0; i < percepts.Length; i++)
                     Correct(beliefs, percepts[i]);
 
                 float2 position = transform.Position.xz;
-                LearnShares(beliefs, action, body.Mean.x > Appetite, position, DeltaTime);
+                LearnShares(beliefs, action, body.Mean.x > Appetite, position, modulation.LearningGain * DeltaTime, DeltaTime);
                 float2 forward = math.normalizesafe(transform.Forward().xz);
                 RemoveMissing(beliefs, percepts, senses, position, forward);
-                See(places, senses, position, forward, Time);
+                See(places, beliefs, senses, position, forward, Time, modulation.LearningGain * DeltaTime);
             }
         }
 
         // Corrects how much of each food item the agent expects to get: by what
         // it really got from the one it is eating, and for the others by the
         // agents it believes are there. Eating reveals crowds too large to see.
+        // learningTime is the time step, stretched when the agent learns faster.
         public static void LearnShares(DynamicBuffer<AgentWorldBelief> beliefs, in AgentAction action,
-            bool hungry, float2 position, float dt)
+            bool hungry, float2 position, float learningTime, float dt)
         {
             for (int i = 0; i < beliefs.Length; i++)
             {
@@ -83,7 +85,7 @@ namespace AgentWorld
                     if (!hungry)
                         continue; // small meals mean nothing
                     float share = math.saturate(action.Eaten / (AgentEatingSystem.EatRate * dt));
-                    food.Share = math.lerp(share, food.Share, math.exp(-dt / ShareLearningTime));
+                    food.Share = math.lerp(share, food.Share, math.exp(-learningTime / ShareLearningTime));
                 }
                 else
                 {
@@ -138,9 +140,10 @@ namespace AgentWorld
             }
         }
 
-        // Marks the map cells whose centre is in view as seen now.
-        public static void See(DynamicBuffer<AgentPlaceBelief> places, in AgentPerception senses,
-            float2 position, float2 forward, float time)
+        // Marks the map cells whose centre is in view as seen now, and learns how
+        // much food is there for the agent.
+        public static void See(DynamicBuffer<AgentPlaceBelief> places, in DynamicBuffer<AgentWorldBelief> beliefs,
+            in AgentPerception senses, float2 position, float2 forward, float time, float learningTime)
         {
             int2 min = math.max(0, AgentPlaceBelief.CellOf(position - senses.Range));
             int2 max = math.min(AgentPlaceBelief.CellsPerSide - 1, AgentPlaceBelief.CellOf(position + senses.Range));
@@ -149,8 +152,22 @@ namespace AgentWorld
             {
                 float2 offset = AgentPlaceBelief.CenterOf(new int2(x, z)) - position;
                 float distance = math.length(offset);
-                if (distance <= senses.Range && math.dot(offset, forward) >= senses.CosHalfFieldOfView * distance)
-                    places[z * AgentPlaceBelief.CellsPerSide + x] = new AgentPlaceBelief { LastSeen = time };
+                if (distance > senses.Range || math.dot(offset, forward) < senses.CosHalfFieldOfView * distance)
+                    continue;
+
+                float food = 0f;
+                for (int i = 0; i < beliefs.Length; i++)
+                {
+                    if (beliefs[i].Kind == PerceptKind.Food
+                        && math.all(AgentPlaceBelief.CellOf(beliefs[i].Position) == new int2(x, z)))
+                        food += beliefs[i].Share;
+                }
+                int cell = z * AgentPlaceBelief.CellsPerSide + x;
+                places[cell] = new AgentPlaceBelief
+                {
+                    LastSeen = time,
+                    Food = math.lerp(food, places[cell].ExpectedFood(time), math.exp(-learningTime / PlaceLearningTime))
+                };
             }
         }
 

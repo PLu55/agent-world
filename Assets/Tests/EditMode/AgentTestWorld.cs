@@ -30,6 +30,8 @@ namespace AgentWorld.Tests
             group.AddSystemToUpdateList(world.CreateSystem<AgentWorldBeliefSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentBodyBeliefSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentAffectSystem>());
+            group.AddSystemToUpdateList(world.CreateSystem<AgentModulationSystem>());
+            group.AddSystemToUpdateList(world.CreateSystem<AgentMemorySystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentActionSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentMovementSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentEatingSystem>());
@@ -70,12 +72,15 @@ namespace AgentWorld.Tests
         public static Entity AddAgent(EntityManager em, uint id, float2 position = default)
         {
             var agent = em.CreateEntity(typeof(AgentRandom), typeof(AgentEmotion),
-                typeof(AgentPercept), typeof(AgentWorldBelief), typeof(AgentPlaceBelief), typeof(AgentAction));
+                typeof(AgentPercept), typeof(AgentWorldBelief), typeof(AgentPlaceBelief), typeof(AgentAction),
+                typeof(AgentCurrentEvent), typeof(AgentEvent));
             AgentPlaceBelief.Initialize(em.GetBuffer<AgentPlaceBelief>(agent));
             em.AddComponentData(agent, new AgentId { Value = id });
             em.AddComponentData(agent, LocalTransform.FromPositionRotation(
                 new float3(position.x, 1f, position.y), AgentMovementSystem.Facing(new float2(1f, 0f))));
             em.AddComponentData(agent, new AgentMovement());
+            em.AddComponentData(agent, AgentMood.Neutral);
+            em.AddComponentData(agent, AgentModulation.Neutral);
             em.AddComponentData(agent, new AgentBody { Energy = 0.8f, Integrity = 1f, EnergyStore = 0.5f });
             em.AddComponentData(agent, new AgentBodySignals { NoiseSd = NoiseSd });
             em.AddComponentData(agent, Expected);

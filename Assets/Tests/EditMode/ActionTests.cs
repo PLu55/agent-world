@@ -56,7 +56,8 @@ namespace AgentWorld.Tests
             {
                 Speed = 1f, Body = new float3(hunger, energy, 1f),
                 SetPoint = AgentTestWorld.Expected.Baseline, Weight = AgentTestWorld.Expected.Weight,
-                World = new NativeArray<AgentWorldBelief>(world, Allocator.Temp)
+                World = new NativeArray<AgentWorldBelief>(world, Allocator.Temp),
+                Modulation = AgentModulation.Neutral
             };
         }
 
@@ -378,45 +379,50 @@ namespace AgentWorld.Tests
         }
 
         // The milestone's goal: a population that lives from scattered food
-        // among dangers, for ten minutes of simulated time.
+        // among dangers, for ten minutes of simulated time, in four worlds.
         [Test]
         public void Population_KeepsItsBodiesInRange()
         {
-            var environment = m_World.CreateSystemManaged<EnvironmentSystemGroup>();
-            environment.AddSystemToUpdateList(m_World.CreateSystem<ResourceGrowthSystem>());
-            var rng = new Unity.Mathematics.Random(3u);
-            for (uint id = 1; id <= 890; id++)
-            {
-                var food = AgentTestWorld.AddFood(m_Em, id, rng.NextFloat2(-190f, 190f));
-                m_Em.SetComponentData(food, new Resource { Amount = 1f, Capacity = 1f, GrowthRate = 0.2f });
-            }
-            for (uint id = 1; id <= 180; id++)
-                AgentTestWorld.AddDanger(m_Em, id, rng.NextFloat2(-190f, 190f));
-            for (uint id = 1; id <= 50; id++)
-                AddWalker(id, position: rng.NextFloat2(-190f, 190f));
-
-            using var query = m_Em.CreateEntityQuery(typeof(AgentBody), typeof(AgentAction), typeof(AgentMovement));
             double3 sum = 0.0;
             int samples = 0, hungry = 0, hurt = 0, tired = 0;
             int still = 0;
             var kinds = new int[5];
-            for (int step = 0; step < 60 * 600; step++)
+            foreach (uint seed in new[] { 3u, 11u, 12u, 13u }) // one world alone depends much on luck
             {
-                environment.Update();
-                AgentTestWorld.Run(m_World, 1, step);
-                if (step % 60 != 0)
-                    continue;
-                using var bodies = query.ToComponentDataArray<AgentBody>(Allocator.Temp);
-                using var actions = query.ToComponentDataArray<AgentAction>(Allocator.Temp);
-                using var moves = query.ToComponentDataArray<AgentMovement>(Allocator.Temp);
-                for (int i = 0; i < bodies.Length; i++, samples++)
+                TearDown();
+                SetUp();
+                var environment = m_World.CreateSystemManaged<EnvironmentSystemGroup>();
+                environment.AddSystemToUpdateList(m_World.CreateSystem<ResourceGrowthSystem>());
+                var rng = new Unity.Mathematics.Random(seed);
+                for (uint id = 1; id <= 890; id++)
                 {
-                    sum += new double3(bodies[i].Hunger, bodies[i].Energy, bodies[i].Integrity);
-                    hungry += bodies[i].Hunger > 0.7f ? 1 : 0;
-                    tired += bodies[i].Energy < 0.3f ? 1 : 0;
-                    hurt += bodies[i].Integrity < 0.5f ? 1 : 0;
-                    still += moves[i].Direction.Equals(default) && actions[i].Eaten < 0.001f ? 1 : 0;
-                    kinds[(int)actions[i].Kind]++;
+                    var food = AgentTestWorld.AddFood(m_Em, id, rng.NextFloat2(-190f, 190f));
+                    m_Em.SetComponentData(food, new Resource { Amount = 1f, Capacity = 1f, GrowthRate = 0.2f });
+                }
+                for (uint id = 1; id <= 180; id++)
+                    AgentTestWorld.AddDanger(m_Em, id, rng.NextFloat2(-190f, 190f));
+                for (uint id = 1; id <= 50; id++)
+                    AddWalker(id, position: rng.NextFloat2(-190f, 190f));
+
+                using var query = m_Em.CreateEntityQuery(typeof(AgentBody), typeof(AgentAction), typeof(AgentMovement));
+                for (int step = 0; step < 60 * 600; step++)
+                {
+                    environment.Update();
+                    AgentTestWorld.Run(m_World, 1, step);
+                    if (step % 60 != 0)
+                        continue;
+                    using var bodies = query.ToComponentDataArray<AgentBody>(Allocator.Temp);
+                    using var actions = query.ToComponentDataArray<AgentAction>(Allocator.Temp);
+                    using var moves = query.ToComponentDataArray<AgentMovement>(Allocator.Temp);
+                    for (int i = 0; i < bodies.Length; i++, samples++)
+                    {
+                        sum += new double3(bodies[i].Hunger, bodies[i].Energy, bodies[i].Integrity);
+                        hungry += bodies[i].Hunger > 0.7f ? 1 : 0;
+                        tired += bodies[i].Energy < 0.3f ? 1 : 0;
+                        hurt += bodies[i].Integrity < 0.5f ? 1 : 0;
+                        still += moves[i].Direction.Equals(default) && actions[i].Eaten < 0.001f ? 1 : 0;
+                        kinds[(int)actions[i].Kind]++;
+                    }
                 }
             }
 
