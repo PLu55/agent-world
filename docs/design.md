@@ -612,7 +612,7 @@ Agents now live from what they find in their world; the limits below are known a
 
 ## Future developments: milestones
 
-Milestones 0 to 6 are done, and Milestone 7 is built but not merged yet. One further milestone is proposed. The milestones follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
+Milestones 0 to 7 are done. One further milestone is proposed. The milestones follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
 
 **Seven milestones build from body and emotion to social life.** The order is proposed, and no dates are set.
 
@@ -625,7 +625,7 @@ Milestones 0 to 6 are done, and Milestone 7 is built but not merged yet. One fur
 | M4 · Action by active inference | Done · PR #14 | Agents eat, rest, explore or flee by predicting the effects on body and world | Agents keep their bodies in range and act before a need becomes urgent |
 | M5 · Affective dynamics and memory | Done · PR #17 | Fast emotions and slow moods that tune learning and exploration; memory of places and events | Changing the affective state changes behaviour in a controlled test |
 | M6 · Learning | Done · PR #19 | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
-| M7 · Emergence experiments | Built, not merged yet | Record internal states, look for emotion-like patterns, and intervene on them | A repeatable experiment shows whether such states emerge |
+| M7 · Emergence experiments | Done · PR #21 | Record internal states, look for emotion-like patterns, and intervene on them | A repeatable experiment shows whether such states emerge |
 | M8 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
 
 Each milestone ends with tests for its new systems, a determinism check with a fixed seed, and zero console errors.
