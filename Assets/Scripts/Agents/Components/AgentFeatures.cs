@@ -7,7 +7,7 @@ namespace AgentWorld
     public struct AgentFeatures : IComponentData
     {
         public AgentModels Models;
-        public bool AffectModulation; // emotion and mood tune learning and choice
+        public bool AffectModulation; // emotion and mood tune learning, choice, attention and reflexes
         public bool EventMemory;      // strong events are remembered and recalled
 
         public static AgentFeatures Default => new AgentFeatures { AffectModulation = true, EventMemory = true };

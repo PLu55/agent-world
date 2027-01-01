@@ -65,7 +65,9 @@ namespace AgentWorld.Tests
         [Test]
         public void Modulation_IsNeutralInANeutralState()
         {
-            Assert.That(AgentModulationSystem.Modulate(new AgentEmotion(), AgentMood.Neutral),
+            Assert.That(AgentModulationSystem.Modulate(
+                new AgentEmotion { Arousal = AgentModulationSystem.CalmArousal }, AgentMood.Neutral,
+                AgentTestWorld.Expected.Value, AgentTestWorld.Expected),
                 Is.EqualTo(AgentModulation.Neutral));
         }
 
@@ -73,7 +75,8 @@ namespace AgentWorld.Tests
         public void Modulation_TunesLearningByEmotionAndChoiceByMood()
         {
             AgentModulation Modulate(float emotion, float valence, float arousal) => AgentModulationSystem.Modulate(
-                new AgentEmotion { Valence = emotion }, new AgentMood { Valence = valence, Arousal = arousal });
+                new AgentEmotion { Valence = emotion }, new AgentMood { Valence = valence, Arousal = arousal },
+                AgentTestWorld.Expected.Value, AgentTestWorld.Expected);
             const float calm = AgentModulationSystem.CalmArousal;
             var neutral = AgentModulation.Neutral;
 
@@ -148,6 +151,133 @@ namespace AgentWorld.Tests
             Assert.That(tense.CellsSeen, Is.LessThan(calm.CellsSeen));
             Assert.That(RunWithMood(calmMood, modulated: true), Is.EqualTo(calm), "repeats exactly");
             Assert.That(RunWithMood(tenseMood, modulated: false), Is.EqualTo(RunWithMood(calmMood, modulated: false)));
+        }
+
+        // By PerceptKind: agents, food, dangers.
+        static float3 Attention(float arousal, float3 body) => AgentModulationSystem.Modulate(
+            new AgentEmotion { Arousal = arousal }, AgentMood.Neutral, body, AgentTestWorld.Expected).Attention;
+
+        [Test]
+        public void Arousal_MovesAttentionToWhatTheBodyNeeds()
+        {
+            var hungry = new float3(0.7f, 0.8f, 1f);
+            var hurt = new float3(0f, 0.8f, 0.5f);
+            var tired = new float3(0f, 0.3f, 1f);
+
+            Assert.That(Attention(0.9f, hungry).y, Is.GreaterThan(1.5f));
+            Assert.That(Attention(0.9f, hungry).z, Is.LessThan(0.7f));
+            Assert.That(Attention(0.9f, hurt).z, Is.GreaterThan(1.5f));
+            Assert.That(Attention(0.9f, hungry).y, Is.GreaterThan(Attention(0.4f, hungry).y));
+            Assert.That(Attention(0f, hungry), Is.EqualTo(new float3(1f)), "without arousal");
+            Assert.That(math.cmax(math.abs(Attention(0.9f, tired) - 1f)), Is.LessThan(1e-5f), "nothing to look for");
+            Assert.That(math.csum(Attention(0.9f, hungry)), Is.EqualTo(3f).Within(1e-5f), "attention is limited");
+        }
+
+        // Two hungry agents, one aroused and one not, in the same crowded place.
+        [Test]
+        public void ArousedHungryAgent_SeesMoreFoodMoreSharplyAndLessOfTheRest()
+        {
+            (int food, int dangers, float variance) Look(float arousal)
+            {
+                using var world = AgentTestWorld.Create();
+                AgentTestWorld.Disable<AgentAffectSystem>(world);
+                var em = world.EntityManager;
+                var agent = AgentTestWorld.AddAgent(em, 1u); // faces +X
+                em.SetComponentData(agent, new AgentBody { Hunger = 0.7f, Energy = 0.8f, Integrity = 1f });
+                var belief = em.GetComponentData<AgentBodyBelief>(agent);
+                belief.Mean.x = 0.7f;
+                em.SetComponentData(agent, belief);
+                em.SetComponentData(agent, new AgentEmotion { Arousal = arousal });
+                for (uint id = 1; id <= 8; id++)
+                {
+                    AgentTestWorld.AddFood(em, id, new float2(5f, id - 4.5f));
+                    AgentTestWorld.AddDanger(em, id, new float2(8f, id - 4.5f), 0.1f);
+                }
+                AgentTestWorld.Run(world, 2); // the second look uses the modulation from the first step
+
+                int food = 0, dangers = 0;
+                float variance = 0f;
+                foreach (var percept in em.GetBuffer<AgentPercept>(agent, true))
+                {
+                    food += percept.Kind == PerceptKind.Food ? 1 : 0;
+                    dangers += percept.Kind == PerceptKind.Danger ? 1 : 0;
+                    if (percept.Kind == PerceptKind.Food)
+                        variance = math.max(variance, percept.Variance);
+                }
+                return (food, dangers, variance);
+            }
+
+            var calm = Look(0f);
+            var aroused = Look(0.9f);
+            Assert.That(calm.food, Is.EqualTo(4));
+            Assert.That(calm.dangers, Is.EqualTo(4));
+            Assert.That(aroused.food, Is.GreaterThan(6));
+            Assert.That(aroused.dangers, Is.InRange(1, 3));
+            Assert.That(aroused.variance, Is.LessThan(0.8f * calm.variance));
+        }
+
+        // Things that lost attention are not taken to be gone.
+        [Test]
+        public void NarrowedAttention_DoesNotEraseBeliefs()
+        {
+            using var world = AgentTestWorld.Create();
+            AgentTestWorld.Disable<AgentModulationSystem>(world);
+            var em = world.EntityManager;
+            var agent = AgentTestWorld.AddAgent(em, 1u);
+            for (uint id = 1; id <= 4; id++)
+                AgentTestWorld.AddDanger(em, id, new float2(1f + 1.5f * id, 0f), 0.1f);
+            int next = AgentTestWorld.Run(world, 60);
+            var narrowed = AgentModulation.Neutral;
+            narrowed.Attention = new float3(0.5f, 2.25f, 0.25f);
+            em.SetComponentData(agent, narrowed);
+            AgentTestWorld.Run(world, 60, next);
+
+            Assert.That(em.GetBuffer<AgentPercept>(agent, true).Length, Is.EqualTo(1));
+            Assert.That(em.GetBuffer<AgentWorldBelief>(agent, true).Length, Is.EqualTo(4));
+        }
+
+        // Tired agents whose arousal is held fixed, for 5 seconds.
+        static (float store, float resting) RunTired(float arousal, bool modulated)
+        {
+            using var world = AgentTestWorld.Create(acting: true);
+            AgentTestWorld.Disable<AgentAffectSystem>(world);
+            if (!modulated)
+                AgentTestWorld.Disable<AgentModulationSystem>(world);
+            var em = world.EntityManager;
+            for (uint id = 1; id <= 40; id++)
+            {
+                var agent = AgentTestWorld.AddAgent(em, id, new float2(8f * id - 160f, 0f));
+                em.SetComponentData(agent, new AgentMovement { Speed = 1f });
+                em.SetComponentData(agent, new AgentBody { Energy = 0.5f, Integrity = 1f, EnergyStore = 0.5f });
+                em.SetComponentData(agent, new AgentEmotion { Arousal = arousal });
+            }
+            using var query = em.CreateEntityQuery(typeof(AgentBody), typeof(AgentAction));
+            float store = 0f, resting = 0f;
+            for (int second = 0; second < 5; second++)
+            {
+                AgentTestWorld.Run(world, 60, second * 60);
+                using var actions = query.ToComponentDataArray<AgentAction>(Allocator.Temp);
+                foreach (var action in actions)
+                    resting += action.Kind == AgentActionKind.Rest ? 1f / (5 * actions.Length) : 0f;
+            }
+            using var bodies = query.ToComponentDataArray<AgentBody>(Allocator.Temp);
+            foreach (var body in bodies)
+                store += body.EnergyStore / bodies.Length;
+            return (store, resting);
+        }
+
+        // Aroused agents draw on their reserves; calm ones recover by resting.
+        [Test]
+        public void Arousal_ShiftsTheBalanceFromPlannedRestToReflex()
+        {
+            var calm = RunTired(0.1f, modulated: true);
+            var aroused = RunTired(0.9f, modulated: true);
+            TestContext.WriteLine($"calm: store {calm.store:F2}, resting {100f * calm.resting:F0}%; "
+                + $"aroused: store {aroused.store:F2}, resting {100f * aroused.resting:F0}%");
+
+            Assert.That(aroused.store, Is.LessThan(calm.store - 0.05f));
+            Assert.That(aroused.resting, Is.LessThan(0.8f * calm.resting));
+            Assert.That(RunTired(0.9f, modulated: false), Is.EqualTo(RunTired(0.1f, modulated: false)));
         }
 
         // An agent in front of an empty place that it expects to hold food.
