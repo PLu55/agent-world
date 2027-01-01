@@ -480,7 +480,7 @@ Agents now live from what they find in their world; the limits below are known a
 
 ## Future developments: milestones
 
-Milestones 0 to 4 are done, and Milestone 5 is built but not merged. Three further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
+Milestones 0 to 5 are done. Three further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
 
 **Seven milestones build from body and emotion to social life.** The order is proposed, and no dates are set.
 
@@ -491,8 +491,8 @@ Milestones 0 to 4 are done, and Milestone 5 is built but not merged. Three furth
 | M2 · Body and interoception | Done · PR #10 | Hidden body state, noisy internal signals, body beliefs, and emotion computed from them | Beliefs track the hidden body and emotion follows from them, in repeatable tests |
 | M3 · Perception and world beliefs | Done · PR #12 | Agents sense nearby agents, food and dangers, and hold beliefs about them | Perception and world beliefs are tested and deterministic |
 | M4 · Action by active inference | Done · PR #14 | Agents eat, rest, explore or flee by predicting the effects on body and world | Agents keep their bodies in range and act before a need becomes urgent |
-| M5 · Affective dynamics and memory | Built · not merged | Fast emotions and slow moods that tune learning and exploration; memory of places and events | Changing the affective state changes behaviour in a controlled test |
-| M6 · Learning | Proposed | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
+| M5 · Affective dynamics and memory | Done · PR #17 | Fast emotions and slow moods that tune learning and exploration; memory of places and events | Changing the affective state changes behaviour in a controlled test |
+| M6 · Learning | Next | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
 | M7 · Emergence experiments | Proposed | Record internal states, look for emotion-like patterns, and intervene on them | A repeatable experiment shows whether such states emerge |
 | M8 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
 
