@@ -17,12 +17,11 @@ namespace AgentWorld
     public partial struct AgentActionSystem : ISystem
     {
         public const int DecisionInterval = 15;     // steps
-        public const float ChoicePrecision = 1000f; // how strongly better options are preferred
+        public const float ChoicePrecision = 1000f; // how strongly better options are preferred, in a neutral mood
         public const float Persistence = 3f;        // log prior in favour of going on with the current action
 
         public const int Headings = 8;
         public const float ExploreDistance = 10f;
-        public const float FoodPerCell = 0.9f;      // items the agent expects in a map cell it doesn't know
         const float ShortRest = 5f;                 // seconds
         const float SearchTime = 5f;                // seconds to reach food found there
         const float FleeDistance = 1f;              // beyond the edge of a danger
@@ -56,7 +55,7 @@ namespace AgentWorld
             void Execute(ref AgentAction action, ref AgentMovement movement, ref AgentBodyExpectation expected,
                 ref AgentRandom rng, in AgentBodyBelief body, in AgentInjuryBelief injury, in AgentPerception senses,
                 in DynamicBuffer<AgentWorldBelief> world, in DynamicBuffer<AgentPlaceBelief> places,
-                in AgentId id, in LocalTransform transform)
+                in DynamicBuffer<AgentEvent> events, in AgentModulation modulation, in AgentId id, in LocalTransform transform)
             {
                 float2 position = transform.Position.xz;
                 float draw = rng.Value.NextFloat(); // every step, so that all streams advance equally
@@ -72,12 +71,15 @@ namespace AgentWorld
                         SetPoint = expected.Baseline,
                         Weight = expected.Weight,
                         UnknownInjury = injury.Source == 0u && injury.Probability > 0.5f ? injury.Probability : 0f,
-                        World = world.AsNativeArray()
+                        World = world.AsNativeArray(),
+                        Modulation = modulation
                     };
                     var options = new NativeList<ActionOption>(64, Allocator.Temp);
-                    ListOptions(ref options, action, context, places, senses.Range, id.Value,
+                    ListOptions(ref options, action, context, places, events, senses.Range, id.Value,
                         math.normalizesafe(transform.Forward().xz), Time);
-                    Follow(ref action, options[Choose(ref options, action, context, draw)]);
+                    var chosen = options[Choose(ref options, action, context, draw)];
+                    Follow(ref action, chosen);
+                    action.Outlook = ActionModel.ExpectedImbalance(chosen, context);
                     action.StepsToDecision = DecisionInterval;
                 }
 
@@ -100,8 +102,8 @@ namespace AgentWorld
         }
 
         public static void ListOptions(ref NativeList<ActionOption> options, in AgentAction current,
-            in ActionContext context, in DynamicBuffer<AgentPlaceBelief> places, float range, uint id,
-            float2 forward, float time)
+            in ActionContext context, in DynamicBuffer<AgentPlaceBelief> places, in DynamicBuffer<AgentEvent> events,
+            float range, uint id, float2 forward, float time)
         {
             float2 position = context.Position;
             options.Add(new ActionOption { Kind = AgentActionKind.Rest, Waypoint = position, Target = position });
@@ -118,25 +120,25 @@ namespace AgentWorld
                     if (math.length(away) >= edge)
                         continue;
                     float2 target = belief.Position + (edge + FleeDistance) * math.normalizesafe(away, -forward);
-                    AddWalk(ref options, AgentActionKind.Flee, belief.Id, target, places, range, time);
+                    AddWalk(ref options, AgentActionKind.Flee, belief.Id, target, places, events, range, time);
                 }
             }
             if (context.UnknownInjury > 0f)
             {
                 AddWalk(ref options, AgentActionKind.Flee, 0u,
-                    position + (ActionModel.UnseenDangerRadius + FleeDistance) * forward, places, range, time);
+                    position + (ActionModel.UnseenDangerRadius + FleeDistance) * forward, places, events, range, time);
             }
 
             // Go on to the place it was exploring, or set out in a new direction.
             if (current.Kind == AgentActionKind.Explore
                 && math.distance(position, current.Target) > ArrivalDistance)
-                AddWalk(ref options, AgentActionKind.Explore, 0u, current.Target, places, range, time);
+                AddWalk(ref options, AgentActionKind.Explore, 0u, current.Target, places, events, range, time);
             float turn = 2f * math.PI * SimulationRandom.Create(id, 0u).NextFloat(); // differs between agents
             for (int i = 0; i < Headings; i++)
             {
                 math.sincos(turn + i * (2f * math.PI / Headings), out float sin, out float cos);
                 AddWalk(ref options, AgentActionKind.Explore, 0u,
-                    position + ExploreDistance * new float2(sin, cos), places, range, time);
+                    position + ExploreDistance * new float2(sin, cos), places, events, range, time);
             }
         }
 
@@ -161,35 +163,40 @@ namespace AgentWorld
         }
 
         // Walking somewhere other than to known food. The less the agent knows
-        // about the place, the more it learns and the likelier it finds food.
+        // about the place, the more it learns. Memories say what to expect there.
         static void AddWalk(ref NativeList<ActionOption> options, AgentActionKind kind, uint targetId, float2 target,
-            in DynamicBuffer<AgentPlaceBelief> places, float range, float time)
+            in DynamicBuffer<AgentPlaceBelief> places, in DynamicBuffer<AgentEvent> events, float range, float time)
         {
             target = math.clamp(target, -AgentMovementSystem.WorldHalfSize, AgentMovementSystem.WorldHalfSize);
-            float unknown = UnknownCells(places, target, range, time);
-            float finding = 1f - math.exp(-FoodPerCell * unknown); // probability
+            Survey(places, target, range, time, out float unknown, out float items);
+            float finding = 1f - math.exp(-items); // probability
             options.Add(new ActionOption
             {
                 Kind = kind, TargetId = targetId, Waypoint = target, Target = target,
                 Food = finding * AgentWorldBeliefSystem.ExpectedCapacity,
                 FoodGrowth = finding * AgentWorldBeliefSystem.ExpectedGrowth,
-                SearchTime = SearchTime, Information = unknown
+                SearchTime = SearchTime, Information = unknown,
+                Relief = AgentMemorySystem.Recall(events, target, time)
             });
         }
 
-        // Number of map cells around a point, each counted by how little is known about it.
-        public static float UnknownCells(in DynamicBuffer<AgentPlaceBelief> places, float2 center, float range, float time)
+        // Looks at the map cells around a point: how many there are, each counted by
+        // how little is known about it, and how many food items to expect there.
+        public static void Survey(in DynamicBuffer<AgentPlaceBelief> places, float2 center, float range, float time,
+            out float unknown, out float food)
         {
             int2 min = math.max(0, AgentPlaceBelief.CellOf(center - range));
             int2 max = math.min(AgentPlaceBelief.CellsPerSide - 1, AgentPlaceBelief.CellOf(center + range));
-            float unknown = 0f;
+            unknown = food = 0f;
             for (int z = min.y; z <= max.y; z++)
             for (int x = min.x; x <= max.x; x++)
             {
-                if (math.distancesq(AgentPlaceBelief.CenterOf(new int2(x, z)), center) <= range * range)
-                    unknown += places[z * AgentPlaceBelief.CellsPerSide + x].Uncertainty(time);
+                if (math.distancesq(AgentPlaceBelief.CenterOf(new int2(x, z)), center) > range * range)
+                    continue;
+                var place = places[z * AgentPlaceBelief.CellsPerSide + x];
+                unknown += place.Uncertainty(time);
+                food += place.ExpectedFood(time);
             }
-            return unknown;
         }
 
         // Softmax over the options. draw is a uniform random number in [0, 1).
@@ -240,7 +247,7 @@ namespace AgentWorld
 
         static float LogWeight(in ActionOption option, in AgentAction current, in ActionContext context)
         {
-            return -ChoicePrecision * ActionModel.ExpectedFreeEnergy(option, context)
+            return -context.Modulation.ChoicePrecision * ActionModel.ExpectedFreeEnergy(option, context)
                 + (Continues(option, current) ? Persistence : 0f);
         }
 

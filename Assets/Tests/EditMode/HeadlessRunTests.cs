@@ -143,6 +143,13 @@ namespace AgentWorld.Tests
             Assert.That(count, Is.EqualTo(1));
             Assert.That(action, Is.Not.EqualTo(emotion));
             Assert.That(worldBelief, Is.Not.EqualTo(action));
+
+            em.SetComponentData(agent, new AgentMood { Valence = 0.1f });
+            ulong mood = SimulationChecksum.Compute(em, out _, out _);
+            em.GetBuffer<AgentEvent>(agent).Add(new AgentEvent { Relief = 0.1f });
+            ulong memory = SimulationChecksum.Compute(em, out _, out _);
+            Assert.That(mood, Is.Not.EqualTo(worldBelief));
+            Assert.That(memory, Is.Not.EqualTo(mood));
             Assert.That(belief, Is.Not.EqualTo(before));
             Assert.That(emotion, Is.Not.EqualTo(belief));
         }

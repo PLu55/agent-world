@@ -5,7 +5,7 @@ using Unity.Mathematics;
 namespace AgentWorld
 {
     // Computes valence and arousal from what the agent believes about its
-    // body. Must not read the body itself or its signals.
+    // body, and mood from both. Must not read the body itself or its signals.
     [BurstCompile]
     [UpdateInGroup(typeof(AgentSimulationSystemGroup))]
     [UpdateAfter(typeof(AgentBodyBeliefSystem))]
@@ -17,6 +17,10 @@ namespace AgentWorld
         public const float ArousalHorizon = 10f; // seconds the agent looks ahead
         public const float ArousalScale = 0.3f;  // expected imbalance that is strongly arousing
 
+        public const float MoodTime = 180f;      // seconds over which mood forms
+        public const float UsualOutlook = 0.02f; // expected imbalance that leaves mood neutral
+        public const float OutlookScale = 0.05f; // difference from it that feels strong
+
         [BurstCompile]
         public void OnCreate(ref SystemState state)
         {
@@ -27,12 +31,28 @@ namespace AgentWorld
         public void OnUpdate(ref SystemState state)
         {
             float dt = SystemAPI.Time.DeltaTime;
-            foreach (var (emotion, belief, expected) in
-                SystemAPI.Query<RefRW<AgentEmotion>, RefRO<AgentBodyBelief>, RefRO<AgentBodyExpectation>>())
+            foreach (var (emotion, mood, belief, expected, action) in
+                SystemAPI.Query<RefRW<AgentEmotion>, RefRW<AgentMood>, RefRO<AgentBodyBelief>,
+                    RefRO<AgentBodyExpectation>, RefRO<AgentAction>>())
             {
                 emotion.ValueRW = Step(emotion.ValueRO, belief.ValueRO, expected.ValueRO, dt);
+                mood.ValueRW = Step(mood.ValueRO, emotion.ValueRO, action.ValueRO, dt);
             }
         }
+
+        public static AgentMood Step(AgentMood mood, in AgentEmotion emotion, in AgentAction action, float dt)
+        {
+            float keep = math.exp(-dt / MoodTime);
+            if (action.Kind != AgentActionKind.None)
+                mood.Valence = math.lerp(Outlook(action), mood.Valence, keep);
+            mood.Arousal = math.lerp(emotion.Arousal, mood.Arousal, keep);
+            return mood;
+        }
+
+        // How good the future looks under the agent's own choice, -1..1. Emotional
+        // valence would not do here: it follows change, so it averages to nothing.
+        public static float Outlook(in AgentAction action) =>
+            math.tanh((UsualOutlook - action.Outlook) / OutlookScale);
 
         public static AgentEmotion Step(
             AgentEmotion emotion, in AgentBodyBelief belief, in AgentBodyExpectation expected, float dt)

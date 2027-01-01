@@ -26,11 +26,28 @@ namespace AgentWorld
             public int Eaters;
         }
 
+        // Food by id. Kept between steps: temporary memory would pile up until the
+        // end of the frame, and a long run takes many steps in one frame.
+        NativeHashMap<uint, Meal> m_Meals;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state)
+        {
+            m_Meals = new NativeHashMap<uint, Meal>(256, Allocator.Persistent);
+        }
+
+        [BurstCompile]
+        public void OnDestroy(ref SystemState state)
+        {
+            m_Meals.Dispose();
+        }
+
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
             float mouthful = EatRate * SystemAPI.Time.DeltaTime;
-            var meals = new NativeHashMap<uint, Meal>(256, Allocator.Temp);
+            var meals = m_Meals;
+            meals.Clear();
             foreach (var (id, resource, transform) in
                 SystemAPI.Query<RefRO<ResourceId>, RefRO<Resource>, RefRO<LocalTransform>>())
             {

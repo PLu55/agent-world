@@ -63,6 +63,32 @@ namespace AgentWorld
         public float SmoothedImbalance; // recent average, for judging change
     }
 
+    // How the last few minutes have been. The agent takes it as what to expect
+    // of the time to come.
+    public struct AgentMood : IComponentData
+    {
+        public float Valence;    // -1..1, how well its choices promised to keep the body in range
+        public float Arousal;    // 0..1, average arousal
+
+        public static AgentMood Neutral => new AgentMood { Arousal = AgentModulationSystem.CalmArousal };
+    }
+
+    // How affect tunes the rest of the mind. The other systems read these
+    // values and never emotion or mood itself.
+    public struct AgentModulation : IComponentData
+    {
+        public float LearningGain;     // speed of learning, 1 is normal
+        public float ChoicePrecision;  // how strongly better options are preferred
+        public float InformationValue; // imbalance worth accepting per map cell learned
+
+        public static AgentModulation Neutral => new AgentModulation
+        {
+            LearningGain = 1f,
+            ChoicePrecision = AgentActionSystem.ChoicePrecision,
+            InformationValue = ActionModel.InformationValue
+        };
+    }
+
     public struct AgentId : IComponentData
     {
         public uint Value;       // stable across runs; used as random stream id

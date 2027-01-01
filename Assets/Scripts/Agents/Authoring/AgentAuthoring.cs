@@ -87,6 +87,10 @@ namespace AgentWorld
                     Variance = BirthBeliefSd * BirthBeliefSd
                 });
                 AddComponent(entity, new AgentEmotion());
+                AddComponent(entity, AgentMood.Neutral);
+                AddComponent(entity, AgentModulation.Neutral);
+                AddComponent(entity, new AgentCurrentEvent());
+                AddBuffer<AgentEvent>(entity);
 
                 AddComponent(entity, new AgentPerception
                 {
