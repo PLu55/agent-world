@@ -30,10 +30,17 @@ namespace AgentWorld
         public void OnUpdate(ref SystemState state)
         {
             float time = (float)SystemAPI.Time.ElapsedTime;
+            bool on = !SystemAPI.TryGetSingleton<AgentFeatures>(out var features) || features.EventMemory;
             foreach (var (current, events, emotion, modulation, belief, expected, transform) in
                 SystemAPI.Query<RefRW<AgentCurrentEvent>, DynamicBuffer<AgentEvent>, RefRO<AgentEmotion>,
                     RefRO<AgentModulation>, RefRO<AgentBodyBelief>, RefRO<AgentBodyExpectation>, RefRO<LocalTransform>>())
             {
+                if (!on)
+                {
+                    current.ValueRW = default;
+                    events.Clear();
+                    continue;
+                }
                 float imbalance = AgentAffectSystem.Imbalance(belief.ValueRO.Mean, expected.ValueRO);
                 if (Step(ref current.ValueRW, emotion.ValueRO, imbalance, transform.ValueRO.Position.xz, time, out var ended))
                     Remember(events, ended, modulation.ValueRO.LearningGain);

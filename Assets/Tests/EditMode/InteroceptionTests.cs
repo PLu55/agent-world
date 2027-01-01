@@ -70,7 +70,7 @@ namespace AgentWorld.Tests
         [Test]
         public void Predict_FollowsMetabolismAndLosesConfidence()
         {
-            var belief = AgentBodyBeliefSystem.Predict(Belief(0.5f, precision: 100f), 2f);
+            var belief = AgentBodyBeliefSystem.Predict(Belief(0.5f, precision: 100f), BodyForecast.Typical.Idle, 2f);
 
             Assert.That(belief.Mean.x, Is.EqualTo(0.54f).Within(1e-6f));
             Assert.That(belief.Mean.y, Is.EqualTo(0.48f).Within(1e-6f));
@@ -102,7 +102,8 @@ namespace AgentWorld.Tests
             for (float t = 0f; t < seconds; t += Dt)
             {
                 hunger += rate * Dt;
-                emotion = AgentAffectSystem.Step(emotion, Belief(new float3(hunger, 0.8f, 1f)), Expected, Dt);
+                emotion = AgentAffectSystem.Step(emotion, Belief(new float3(hunger, 0.8f, 1f)), Expected,
+                    BodyForecast.Typical.Idle, Dt);
             }
             return emotion;
         }
@@ -120,7 +121,8 @@ namespace AgentWorld.Tests
         {
             var expected = Expected;
             float Arousal(float hunger, float precision) => AgentAffectSystem.Step(
-                default, Belief(new float3(hunger, 0.8f, 1f), precision), expected, Dt).Arousal;
+                default, Belief(new float3(hunger, 0.8f, 1f), precision), expected,
+                BodyForecast.Typical.Idle, Dt).Arousal;
 
             Assert.That(Arousal(0.5f, 1e4f), Is.GreaterThan(Arousal(0.1f, 1e4f)));
             Assert.That(Arousal(0.1f, 20f), Is.GreaterThan(Arousal(0.1f, 1e4f)));

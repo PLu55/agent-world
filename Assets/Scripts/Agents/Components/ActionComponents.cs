@@ -52,7 +52,7 @@ namespace AgentWorld
         // 0 for a place in view now, towards 1 for one not seen for long.
         public float Uncertainty(float time) => 1f - math.exp(math.min(0f, LastSeen - time) / OutdatedTime);
 
-        // Items expected there now. Memory gives way to the general expectation.
-        public float ExpectedFood(float time) => math.lerp(Food, FoodPerCell, Uncertainty(time));
+        // Items expected there now. Memory gives way to what the world model expects.
+        public float ExpectedFood(float time, float general) => math.lerp(Food, general, Uncertainty(time));
     }
 }

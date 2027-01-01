@@ -49,13 +49,13 @@ namespace AgentWorld.Tests
 
             var rich = Place(new float2(5f, 5f));
             var empty = Place(new float2(5f, -5f));
-            Assert.That(rich.ExpectedFood(10f), Is.EqualTo(3f).Within(0.1f));
-            Assert.That(empty.ExpectedFood(10f), Is.EqualTo(0f).Within(0.1f));
-            Assert.That(Place(new float2(-5f, 5f)).ExpectedFood(10f), Is.EqualTo(AgentPlaceBelief.FoodPerCell), "never seen");
+            Assert.That(rich.ExpectedFood(10f, AgentPlaceBelief.FoodPerCell), Is.EqualTo(3f).Within(0.1f));
+            Assert.That(empty.ExpectedFood(10f, AgentPlaceBelief.FoodPerCell), Is.EqualTo(0f).Within(0.1f));
+            Assert.That(Place(new float2(-5f, 5f)).ExpectedFood(10f, AgentPlaceBelief.FoodPerCell), Is.EqualTo(AgentPlaceBelief.FoodPerCell), "never seen");
 
             float later = 10f + 10f * AgentPlaceBelief.OutdatedTime;
-            Assert.That(rich.ExpectedFood(later), Is.EqualTo(AgentPlaceBelief.FoodPerCell).Within(0.01f));
-            Assert.That(empty.ExpectedFood(later), Is.EqualTo(AgentPlaceBelief.FoodPerCell).Within(0.01f));
+            Assert.That(rich.ExpectedFood(later, AgentPlaceBelief.FoodPerCell), Is.EqualTo(AgentPlaceBelief.FoodPerCell).Within(0.01f));
+            Assert.That(empty.ExpectedFood(later, AgentPlaceBelief.FoodPerCell), Is.EqualTo(AgentPlaceBelief.FoodPerCell).Within(0.01f));
         }
 
         [Test]
@@ -152,7 +152,7 @@ namespace AgentWorld.Tests
                     World = new NativeArray<AgentWorldBelief>(0, Allocator.Temp)
                 };
                 var options = new NativeList<ActionOption>(Allocator.Temp);
-                AgentActionSystem.ListOptions(ref options, default, context, places, events, 10f, id, new float2(1f, 0f), 0f);
+                AgentActionSystem.ListOptions(ref options, default, context, places, default, events, 10f, id, new float2(1f, 0f), 0f);
                 var chosen = options[AgentActionSystem.Choose(ref options, default, context, id / 102f)];
                 if (chosen.Kind != AgentActionKind.Explore)
                     continue;

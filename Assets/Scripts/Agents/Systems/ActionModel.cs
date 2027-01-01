@@ -28,6 +28,8 @@ namespace AgentWorld
         public float UnknownInjury;        // probability of being hurt here by something unseen
         public NativeArray<AgentWorldBelief> World;
         public AgentModulation Modulation;
+        public BodyModel BodyModel;
+        public float4 Habits;              // learned value of each kind of action
     }
 
     // Predicts what an action does to the body and scores it by its expected
@@ -60,20 +62,21 @@ namespace AgentWorld
             float3 body = context.Body;
             float food = option.Food;
             float sum = 0f, imbalance = 0f;
+            var forecast = context.BodyModel.Forecast(body.x);
             for (int second = 0; second < Horizon; second++)
             {
                 float walking = math.saturate(math.min(arrival, second + 1f) - math.max(option.Wait, second));
                 float eating = math.saturate(second + 1f - arrival - option.SearchTime);
 
-                body.x += AgentMetabolismSystem.HungerRate;
+                body.x += forecast.Idle.x + walking * forecast.Walking.x;
                 float eaten = math.min(math.min(AgentEatingSystem.EatRate * eating, food), math.max(0f, body.x));
                 body.x -= eaten;
                 food += option.FoodGrowth - eaten;
 
                 // After walking and eating, it expects to rest.
                 float resting = 1f - walking - math.min(1f - walking, eaten / AgentEatingSystem.EatRate);
-                body.y += resting * AgentMetabolismSystem.RestRecovery
-                    - AgentMetabolismSystem.EnergyDecay - walking * AgentMetabolismSystem.WalkingCost;
+                body.x += resting * forecast.Resting.x;
+                body.y += forecast.Rates(new float2(walking, resting)).y;
 
                 float walked = math.clamp((second + 0.5f - option.Wait) * context.Speed, 0f, path);
                 float2 position = walked < firstLeg

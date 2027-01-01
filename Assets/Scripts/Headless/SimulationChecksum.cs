@@ -30,7 +30,9 @@ namespace AgentWorld
                 ComponentType.ReadOnly<AgentAction>(), ComponentType.ReadOnly<AgentBodyExpectation>(),
                 ComponentType.ReadOnly<AgentPlaceBelief>(), ComponentType.ReadOnly<AgentMood>(),
                 ComponentType.ReadOnly<AgentModulation>(), ComponentType.ReadOnly<AgentCurrentEvent>(),
-                ComponentType.ReadOnly<AgentEvent>());
+                ComponentType.ReadOnly<AgentEvent>(), ComponentType.ReadOnly<AgentModels>(),
+                ComponentType.ReadOnly<AgentMetabolism>(), ComponentType.ReadOnly<AgentLearner>(),
+                ComponentType.ReadOnly<AgentWeight>());
             using var ids = query.ToComponentDataArray<AgentId>(Allocator.Temp);
             using var transforms = query.ToComponentDataArray<LocalTransform>(Allocator.Temp);
             using var movements = query.ToComponentDataArray<AgentMovement>(Allocator.Temp);
@@ -45,6 +47,9 @@ namespace AgentWorld
             using var moods = query.ToComponentDataArray<AgentMood>(Allocator.Temp);
             using var modulations = query.ToComponentDataArray<AgentModulation>(Allocator.Temp);
             using var current = query.ToComponentDataArray<AgentCurrentEvent>(Allocator.Temp);
+            using var models = query.ToComponentDataArray<AgentModels>(Allocator.Temp);
+            using var metabolisms = query.ToComponentDataArray<AgentMetabolism>(Allocator.Temp);
+            using var learners = query.ToComponentDataArray<AgentLearner>(Allocator.Temp);
             using var randoms = query.ToComponentDataArray<AgentRandom>(Allocator.Temp);
 
             foreach (int i in OrderById(ids.Reinterpret<uint>()))
@@ -88,6 +93,14 @@ namespace AgentWorld
                 Add(ref hash, math.asuint(new float4(current[i].Peak, current[i].Arousal, moods[i].Valence, moods[i].Arousal)));
                 Add(ref hash, math.asuint(new float3(modulations[i].LearningGain, modulations[i].ChoicePrecision,
                     modulations[i].InformationValue).xyzz));
+                Add(ref hash, math.asuint(new float4(metabolisms[i].HungerRate, metabolisms[i].EnergyDecay,
+                    metabolisms[i].WalkingCost, metabolisms[i].RestRecovery)));
+                Add(ref hash, new uint4((uint)models[i].Body, (uint)models[i].World, (uint)models[i].Habits, learners[i].Steps));
+                Add(ref hash, math.asuint(new float4(learners[i].BodyError, learners[i].Start, learners[i].StartImbalance)));
+                Add(ref hash, math.asuint(learners[i].Situation));
+                Add(ref hash, (uint)learners[i].Kind);
+                foreach (var weight in em.GetBuffer<AgentWeight>(entities[i], true))
+                    Add(ref hash, math.asuint(weight.Value));
                 Add(ref hash, math.asuint(emotions[i].Valence));
                 Add(ref hash, math.asuint(emotions[i].Arousal));
                 Add(ref hash, math.asuint(emotions[i].SmoothedImbalance));

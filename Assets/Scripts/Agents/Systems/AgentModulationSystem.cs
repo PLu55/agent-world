@@ -27,10 +27,11 @@ namespace AgentWorld
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            bool on = !SystemAPI.TryGetSingleton<AgentFeatures>(out var features) || features.AffectModulation;
             foreach (var (modulation, emotion, mood) in
                 SystemAPI.Query<RefRW<AgentModulation>, RefRO<AgentEmotion>, RefRO<AgentMood>>())
             {
-                modulation.ValueRW = Modulate(emotion.ValueRO, mood.ValueRO);
+                modulation.ValueRW = on ? Modulate(emotion.ValueRO, mood.ValueRO) : AgentModulation.Neutral;
             }
         }
 

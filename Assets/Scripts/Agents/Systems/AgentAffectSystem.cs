@@ -31,11 +31,16 @@ namespace AgentWorld
         public void OnUpdate(ref SystemState state)
         {
             float dt = SystemAPI.Time.DeltaTime;
-            foreach (var (emotion, mood, belief, expected, action) in
+            foreach (var (emotion, mood, belief, expected, action, models, weights) in
                 SystemAPI.Query<RefRW<AgentEmotion>, RefRW<AgentMood>, RefRO<AgentBodyBelief>,
-                    RefRO<AgentBodyExpectation>, RefRO<AgentAction>>())
+                    RefRO<AgentBodyExpectation>, RefRO<AgentAction>, RefRO<AgentModels>, DynamicBuffer<AgentWeight>>())
             {
-                emotion.ValueRW = Step(emotion.ValueRO, belief.ValueRO, expected.ValueRO, dt);
+                var model = new BodyModel
+                {
+                    Kind = models.ValueRO.Body, Weights = weights.AsNativeArray().Reinterpret<float>()
+                };
+                emotion.ValueRW = Step(emotion.ValueRO, belief.ValueRO, expected.ValueRO,
+                    model.Rates(0f, belief.ValueRO.Mean.x, 0f), dt);
                 mood.ValueRW = Step(mood.ValueRO, emotion.ValueRO, action.ValueRO, dt);
             }
         }
@@ -54,8 +59,9 @@ namespace AgentWorld
         public static float Outlook(in AgentAction action) =>
             math.tanh((UsualOutlook - action.Outlook) / OutlookScale);
 
-        public static AgentEmotion Step(
-            AgentEmotion emotion, in AgentBodyBelief belief, in AgentBodyExpectation expected, float dt)
+        // idleRates: expected change of hunger and energy per second while doing nothing
+        public static AgentEmotion Step(AgentEmotion emotion, in AgentBodyBelief belief,
+            in AgentBodyExpectation expected, float2 idleRates, float dt)
         {
             // Moving the average towards the present and dividing the remaining
             // gap by its time constant gives the smoothed rate of change.
@@ -67,7 +73,7 @@ namespace AgentWorld
 
             // Expected imbalance ahead, if the agent does nothing. Uncertainty
             // about the body adds to it.
-            var ahead = AgentBodyBeliefSystem.Predict(belief, ArousalHorizon);
+            var ahead = AgentBodyBeliefSystem.Predict(belief, idleRates, ArousalHorizon);
             float demand = Imbalance(ahead.Mean, expected) + 0.5f * math.csum(expected.Weight / ahead.Precision);
             emotion.Arousal = 1f - math.exp(-demand / ArousalScale);
             return emotion;

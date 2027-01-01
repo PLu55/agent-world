@@ -21,6 +21,7 @@ namespace AgentWorld.Tests
             var group = world.CreateSystemManaged<AgentSimulationSystemGroup>();
             group.AddSystemToUpdateList(world.CreateSystem<AgentSpawnSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentRandomSeedingSystem>());
+            group.AddSystemToUpdateList(world.CreateSystem<AgentFeaturesSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<SpatialIndexSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentMetabolismSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentHarmSystem>());
@@ -32,6 +33,7 @@ namespace AgentWorld.Tests
             group.AddSystemToUpdateList(world.CreateSystem<AgentAffectSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentModulationSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentMemorySystem>());
+            group.AddSystemToUpdateList(world.CreateSystem<AgentLearningSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentActionSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentMovementSystem>());
             group.AddSystemToUpdateList(world.CreateSystem<AgentEatingSystem>());
@@ -73,7 +75,9 @@ namespace AgentWorld.Tests
         {
             var agent = em.CreateEntity(typeof(AgentRandom), typeof(AgentEmotion),
                 typeof(AgentPercept), typeof(AgentWorldBelief), typeof(AgentPlaceBelief), typeof(AgentAction),
-                typeof(AgentCurrentEvent), typeof(AgentEvent));
+                typeof(AgentCurrentEvent), typeof(AgentEvent),
+                typeof(AgentModels), typeof(AgentLearner), typeof(AgentWeight));
+            AgentNetworks.Initialize(em.GetBuffer<AgentWeight>(agent));
             AgentPlaceBelief.Initialize(em.GetBuffer<AgentPlaceBelief>(agent));
             em.AddComponentData(agent, new AgentId { Value = id });
             em.AddComponentData(agent, LocalTransform.FromPositionRotation(
@@ -81,6 +85,7 @@ namespace AgentWorld.Tests
             em.AddComponentData(agent, new AgentMovement());
             em.AddComponentData(agent, AgentMood.Neutral);
             em.AddComponentData(agent, AgentModulation.Neutral);
+            em.AddComponentData(agent, AgentMetabolism.Typical);
             em.AddComponentData(agent, new AgentBody { Energy = 0.8f, Integrity = 1f, EnergyStore = 0.5f });
             em.AddComponentData(agent, new AgentBodySignals { NoiseSd = NoiseSd });
             em.AddComponentData(agent, Expected);

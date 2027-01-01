@@ -36,6 +36,12 @@ namespace AgentWorld
         [Tooltip("Standard deviation of the position error, per unit of distance.")]
         [Min(0f)] public float PositionNoise = 0.05f;
 
+        [Header("True metabolism, per second")]
+        [Min(0f)] public float HungerRate = AgentMetabolismSystem.HungerRate;
+        [Min(0f)] public float EnergyDecay = AgentMetabolismSystem.EnergyDecay;
+        [Min(0f)] public float WalkingCost = AgentMetabolismSystem.WalkingCost;
+        [Min(0f)] public float RestRecovery = AgentMetabolismSystem.RestRecovery;
+
         // Keeps signal precision finite.
         const float MinNoise = 0.001f;
 
@@ -91,6 +97,14 @@ namespace AgentWorld
                 AddComponent(entity, AgentModulation.Neutral);
                 AddComponent(entity, new AgentCurrentEvent());
                 AddBuffer<AgentEvent>(entity);
+                AddComponent(entity, new AgentMetabolism
+                {
+                    HungerRate = math.max(0f, authoring.HungerRate), EnergyDecay = math.max(0f, authoring.EnergyDecay),
+                    WalkingCost = math.max(0f, authoring.WalkingCost), RestRecovery = math.max(0f, authoring.RestRecovery)
+                });
+                AddComponent(entity, new AgentModels()); // chosen per scene by AgentFeatures
+                AddComponent(entity, new AgentLearner());
+                AgentNetworks.Initialize(AddBuffer<AgentWeight>(entity));
 
                 AddComponent(entity, new AgentPerception
                 {
