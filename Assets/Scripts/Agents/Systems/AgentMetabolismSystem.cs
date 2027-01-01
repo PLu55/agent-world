@@ -4,6 +4,7 @@ using Unity.Mathematics;
 
 namespace AgentWorld
 {
+    // Changes the body by its own rates. The constants are those of a typical body.
     [BurstCompile]
     [UpdateInGroup(typeof(AgentSimulationSystemGroup))]
     public partial struct AgentMetabolismSystem : ISystem
@@ -18,29 +19,34 @@ namespace AgentWorld
         public void OnUpdate(ref SystemState state)
         {
             float dt = SystemAPI.Time.DeltaTime;
-            foreach (var (body, action, movement) in
-                SystemAPI.Query<RefRW<AgentBody>, RefRO<AgentAction>, RefRO<AgentMovement>>())
+            foreach (var (body, metabolism, action, movement) in
+                SystemAPI.Query<RefRW<AgentBody>, RefRO<AgentMetabolism>, RefRO<AgentAction>, RefRO<AgentMovement>>())
             {
-                body.ValueRW = Step(body.ValueRO, EnergyRate(action.ValueRO, movement.ValueRO, dt), dt);
+                body.ValueRW = Step(body.ValueRO, metabolism.ValueRO.HungerRate,
+                    EnergyRate(metabolism.ValueRO, Activity(action.ValueRO, movement.ValueRO, dt)), dt);
             }
         }
 
-        // Change in energy per second, given what the agent is doing.
-        public static float EnergyRate(in AgentAction action, in AgentMovement movement, float dt)
+        // Part of the time the agent spends walking (x) and resting (y).
+        public static float2 Activity(in AgentAction action, in AgentMovement movement, float dt)
         {
             bool walking = movement.Speed > 0f && math.any(movement.Direction != 0f);
             if (walking)
-                return -EnergyDecay - WalkingCost;
+                return new float2(1f, 0f);
             if (action.Kind == AgentActionKind.None)
-                return -EnergyDecay;
+                return 0f;
             // Standing still is rest, except for the part of the time spent eating.
             float eating = dt > 0f ? math.saturate(action.Eaten / (AgentEatingSystem.EatRate * dt)) : 0f;
-            return -EnergyDecay + (1f - eating) * RestRecovery;
+            return new float2(0f, 1f - eating);
         }
 
-        public static AgentBody Step(AgentBody body, float energyRate, float dt)
+        // Change in energy per second, given what the agent is doing.
+        public static float EnergyRate(in AgentMetabolism metabolism, float2 activity) =>
+            activity.y * metabolism.RestRecovery - metabolism.EnergyDecay - activity.x * metabolism.WalkingCost;
+
+        public static AgentBody Step(AgentBody body, float hungerRate, float energyRate, float dt)
         {
-            body.Hunger = math.saturate(body.Hunger + HungerRate * dt);
+            body.Hunger = math.saturate(body.Hunger + hungerRate * dt);
             body.Energy = math.saturate(body.Energy + energyRate * dt);
             body.Integrity = math.saturate(body.Integrity + HealRate * dt);
             return body;

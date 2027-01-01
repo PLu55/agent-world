@@ -15,13 +15,13 @@ namespace AgentWorld.Tests
     // Integration tests against the real MainWorld scene and its baked agents.
     public class MainWorldTests
     {
-        const string SceneName = "MainWorld";
+        protected virtual string SceneName => "MainWorld";
         const float TimeoutSeconds = 30f;
         const int FixedSteps = 5;
 
         readonly List<string> m_Errors = new List<string>();
-        EntityManager m_Em;
-        EntityQuery m_Agents;
+        protected EntityManager m_Em;
+        protected EntityQuery m_Agents;
         EntityQuery m_Config;
         SimulationStepper m_Stepper;
 
@@ -77,7 +77,7 @@ namespace AgentWorld.Tests
         }
 
         [UnityTest]
-        public IEnumerator MainWorld_LoadsWithoutErrors()
+        public IEnumerator Scene_LoadsWithoutErrors()
         {
             for (int i = 0; i < 10; i++)
                 yield return null;
@@ -208,6 +208,12 @@ namespace AgentWorld.Tests
             using (var entities = m_Agents.ToEntityArray(Allocator.Temp))
                 agent = entities[0];
             var startPosition = m_Em.GetComponentData<LocalTransform>(agent).Position;
+            // Agents rest at times, which restores energy, so wait for a walk.
+            yield return WaitUntil(
+                () => math.distance(m_Em.GetComponentData<LocalTransform>(agent).Position, startPosition) > 1e-4f
+                    && math.any(m_Em.GetComponentData<AgentMovement>(agent).Direction != 0f),
+                "the agent to walk");
+            SetDeciding(false); // keeps it walking
             var startBody = m_Em.GetComponentData<AgentBody>(agent);
 
             float timestep = World.DefaultGameObjectInjectionWorld
@@ -217,10 +223,6 @@ namespace AgentWorld.Tests
             yield return WaitUntil(
                 () => m_Em.GetComponentData<AgentBody>(agent).Hunger - startBody.Hunger >= minHungerGain,
                 $"hunger to rise over {FixedSteps} fixed steps");
-            // Agents rest at times, so any movement will do.
-            yield return WaitUntil(
-                () => math.distance(m_Em.GetComponentData<LocalTransform>(agent).Position, startPosition) > 1e-4f,
-                "the agent to walk");
 
             var position = m_Em.GetComponentData<LocalTransform>(agent).Position;
             var body = m_Em.GetComponentData<AgentBody>(agent);

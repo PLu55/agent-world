@@ -53,7 +53,8 @@ namespace AgentWorld
 
             void Execute(ref DynamicBuffer<AgentWorldBelief> beliefs, ref DynamicBuffer<AgentPlaceBelief> places,
                 in DynamicBuffer<AgentPercept> percepts, in AgentPerception senses, in LocalTransform transform,
-                in AgentAction action, in AgentBodyBelief body, in AgentModulation modulation)
+                in AgentAction action, in AgentBodyBelief body, in AgentModulation modulation,
+                in AgentModels models, in DynamicBuffer<AgentWeight> weights)
             {
                 Predict(beliefs, DeltaTime);
                 for (int i = 0; i < percepts.Length; i++)
@@ -63,7 +64,8 @@ namespace AgentWorld
                 LearnShares(beliefs, action, body.Mean.x > Appetite, position, modulation.LearningGain * DeltaTime, DeltaTime);
                 float2 forward = math.normalizesafe(transform.Forward().xz);
                 RemoveMissing(beliefs, percepts, senses, position, forward);
-                See(places, beliefs, senses, position, forward, Time, modulation.LearningGain * DeltaTime);
+                var model = new WorldModel { Kind = models.World, Weights = weights.AsNativeArray().Reinterpret<float>() };
+                See(places, model, beliefs, senses, position, forward, Time, modulation.LearningGain * DeltaTime);
             }
         }
 
@@ -142,7 +144,7 @@ namespace AgentWorld
 
         // Marks the map cells whose centre is in view as seen now, and learns how
         // much food is there for the agent.
-        public static void See(DynamicBuffer<AgentPlaceBelief> places, in DynamicBuffer<AgentWorldBelief> beliefs,
+        public static void See(DynamicBuffer<AgentPlaceBelief> places, in WorldModel model, in DynamicBuffer<AgentWorldBelief> beliefs,
             in AgentPerception senses, float2 position, float2 forward, float time, float learningTime)
         {
             int2 min = math.max(0, AgentPlaceBelief.CellOf(position - senses.Range));
@@ -166,7 +168,8 @@ namespace AgentWorld
                 places[cell] = new AgentPlaceBelief
                 {
                     LastSeen = time,
-                    Food = math.lerp(food, places[cell].ExpectedFood(time), math.exp(-learningTime / PlaceLearningTime))
+                    Food = math.lerp(food, places[cell].ExpectedFood(time, model.FoodIn(new int2(x, z))),
+                        math.exp(-learningTime / PlaceLearningTime))
                 };
             }
         }

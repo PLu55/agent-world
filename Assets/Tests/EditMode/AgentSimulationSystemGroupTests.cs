@@ -41,6 +41,7 @@ namespace AgentWorld.Tests
             em.AddComponentData(entity, LocalTransform.Identity);
             em.AddComponentData(entity, new AgentMovement { Speed = speed, Direction = new float2(1f, 0f) });
             em.AddComponentData(entity, new AgentAction());
+            em.AddComponentData(entity, AgentMetabolism.Typical);
             em.AddComponentData(entity, new AgentBody { Hunger = 0f, Energy = 1f });
             return entity;
         }

@@ -6,9 +6,9 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 1,300 food items and 180 dangers, running on a fixed time step with seeded randomness, covered by 135 EditMode tests and 8 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 1,300 food items and 180 dangers, running on a fixed time step with seeded randomness, covered by 152 EditMode tests and 17 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
-The cognitive model follows Anil Seth and Karl Friston’s theory of active interoceptive inference: emotions come from an agent’s predictions and interpretations of its own body. The body, its signals, beliefs about it, emotion, perception, beliefs about the world, action, mood and memory are built. Learning is planned.
+The cognitive model follows Anil Seth and Karl Friston’s theory of active interoceptive inference: emotions come from an agent’s predictions and interpretations of its own body. The body, its signals, beliefs about it, emotion, perception, beliefs about the world, action, mood and memory are built. Small neural networks can replace the fixed models of body and world, and learn habits.
 
 Design goals, taken from the project’s `AGENTS.md`:
 
@@ -44,8 +44,9 @@ Unity Mathematics is used throughout, through the Entities packages.
 - `Assets/Scripts/Presentation/`: the `AgentWorld.Presentation` assembly, which smooths how agents are drawn.
 - `Assets/Scripts/Headless/`: the `AgentWorld.Headless` assembly, which runs a built player from the command line without rendering.
 - `Assets/Tests/EditMode/`: the `AgentWorld.Tests.EditMode` test assembly, built only in the Editor.
-- `Assets/Tests/PlayMode/`: the `AgentWorld.Tests.PlayMode` test assembly, which tests the real `MainWorld` scene.
-- `Assets/Scenes/MainWorld.unity`: the only build scene, with its sub-scene `Assets/Scenes/MainWorld/AgentSubScene.unity`.
+- `Assets/Tests/PlayMode/`: the `AgentWorld.Tests.PlayMode` test assembly, which tests the real `MainWorld` and `LearningWorld` scenes.
+- `Assets/Scenes/MainWorld.unity`: the main scene, where agents use fixed models, with its sub-scene `Assets/Scenes/MainWorld/AgentSubScene.unity`.
+- `Assets/Scenes/LearningWorld.unity`: the same world with learning switched on, with its own sub-scene `Assets/Scenes/LearningWorld/AgentSubScene.unity`.
 - `Assets/Settings/`: URP pipeline assets, renderers and volume profiles.
 - `Assets/Materials/`: `AgentMaterial`, `EyeMaterial`, `DangerMaterial`, `FoodMaterial` and `Grass1Material`.
 - `Assets/Prefabs/`: the `Agent` prefab, used by the spawner and the authored agent, and the food and danger prefabs.
@@ -63,8 +64,8 @@ Code is split into five runtime assemblies and two test assemblies with one-way 
 
 ```mermaid
 flowchart TD
-    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 135 EditMode tests<br/>Calls Step functions, runs test worlds"]
-    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>8 PlayMode tests in the real MainWorld<br/>Loading, spawning, behaviour, exact repeats"]
+    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 152 EditMode tests<br/>Calls Step functions, runs test worlds"]
+    PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>17 PlayMode tests in the two real scenes<br/>Loading, spawning, behaviour, exact repeats"]
     Agents["<b>AgentWorld.Agents</b><br/>Components: action, body, beliefs, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: body, perception, beliefs, action"]
     Environment["<b>AgentWorld.Environment</b><br/>Food and dangers, with authoring<br/>Systems: spawning and food regrowth"]
     Simulation["<b>AgentWorld.Simulation</b><br/>SimulationConfig and its authoring<br/>SimulationRandom: seeded streams"]
@@ -109,6 +110,18 @@ flowchart LR
 
 `MainWorld.unity` holds the camera, lights, ground and a `SubScene` component that points at `AgentSubScene.unity`. Objects in the sub-scene carry authoring components. Unity bakes them into entities in the Editor, and the baked data loads into the Default World at runtime.
 
+`LearningWorld.unity` is the same world with all learning switched on. It has its own `AgentSubScene.unity`, so changes to the objects in one scene don’t reach the other. Both use the same prefabs. Both are in the build, and `MainWorld` loads first.
+
+Each sub-scene has a `Features` object that holds the scene’s feature switches, which apply to all of its agents:
+
+| Switch | On | Off | `MainWorld` | `LearningWorld` |
+| --- | --- | --- | --- | --- |
+| `LearnBody` | Learns what each activity does to the body | Fixed model | Off | On |
+| `LearnWorld` | Learns where food is | Fixed model | Off | On |
+| `LearnHabits` | Forms habits | No habits | Off | On |
+| `AffectModulation` | Emotion and mood tune learning and choice | Affect is felt but changes nothing | On | On |
+| `EventMemory` | Remembers strong events and where they happened | Nothing is remembered, and memories are cleared | On | On |
+
 Ambient light in `MainWorld.unity` uses fixed gradient colours, so it needs no lighting bake. It keeps the shaded sides of agents bright enough to see their eyes.
 
 ### Simulation and visualization
@@ -126,7 +139,7 @@ Each agent has two shiny black eyes: child spheres of the `Agent` prefab at 75% 
 
 ## Data model and systems
 
-An agent is one entity carrying fourteen agent components and four buffers plus its `LocalTransform`; one `SimulationConfig` singleton holds world-wide settings. All components are unmanaged `IComponentData` structs, so systems can run under Burst with no managed allocations.
+An agent is one entity carrying seventeen agent components and five buffers plus its `LocalTransform`; one `SimulationConfig` singleton holds world-wide settings. All components are unmanaged `IComponentData` structs, so systems can run under Burst with no managed allocations.
 
 | Component | Fields | Written by |
 | --- | --- | --- |
@@ -142,6 +155,10 @@ An agent is one entity carrying fourteen agent components and four buffers plus 
 | `AgentModulation` | Speed of learning, choice precision and value of information, as set by affect | Baker; `AgentModulationSystem` |
 | `AgentCurrentEvent` | The strong feeling going on now, if any: its direction, start, place and peak | `AgentMemorySystem` |
 | `AgentEvent` (buffer) | Up to 16 remembered events: place, time, relief and strength | `AgentMemorySystem` |
+| `AgentMetabolism` | True rates of hunger, energy decay, walking cost and recovery; hidden from the mind | Baker only |
+| `AgentModels` | Fixed or learned, separately for body, world and habits; set each step by `AgentFeaturesSystem` | Baker only |
+| `AgentLearner` | Prediction error of the body signals, and the action being judged | `AgentBodyBeliefSystem`, `AgentLearningSystem` |
+| `AgentWeight` (buffer) | The weights of the agent’s three networks, about 700 bytes | Baker; `AgentLearningSystem` |
 | `AgentPerception` | `Range`, `CosHalfFieldOfView`, `AttentionPerKind`, `PositionNoise` | Baker only |
 | `AgentPercept` (buffer) | What the agent perceives this step: id, kind, noisy position, radius, variance | `AgentPerceptionSystem` |
 | `AgentWorldBelief` (buffer) | What the agent believes is out there: id, kind, position, radius, variance, and for food the amount and the share it expects to get | `AgentWorldBeliefSystem` |
@@ -151,6 +168,7 @@ An agent is one entity carrying fourteen agent components and four buffers plus 
 | `LocalTransform` | Position, rotation, scale | Baker (dynamic transform); `AgentMovementSystem` |
 | `SpatialIndex` (singleton) | Agents, food and dangers by grid cell of 5 × 5 units | `SpatialIndexSystem` |
 | `SimulationConfig` (singleton) | `Seed` (uint), the root seed for all random streams | `SimulationConfigAuthoring` baker |
+| `AgentFeatures` (singleton) | The scene’s feature switches: learned models, affect modulation and event memory | `AgentFeaturesAuthoring` baker |
 
 Authoring happens in the sub-scene. `AgentAuthoring` exposes speed, the body at birth, its set points and weights, the signal noise and the limits of perception in the Inspector, and its baker clamps each to its range. `SimulationConfigAuthoring` exposes the seed (currently 1).
 
@@ -178,22 +196,24 @@ Resources are updated before agents, in `EnvironmentSystemGroup`: `ResourceSpawn
 
 1. `AgentSpawnSystem` (runs first in the group): creates the population of each enabled `AgentSpawner` once a `SimulationConfig` exists.
 2. `AgentRandomSeedingSystem` (runs after spawning): seeds every unseeded `AgentRandom` from the config seed and the agent’s id. It does nothing until a `SimulationConfig` exists.
-3. `SpatialIndexSystem`: sorts agents, food and dangers into grid cells, so that nearby ones are found quickly.
-4. `AgentMetabolismSystem`: per second, raises hunger by 0.02, lowers energy by 0.01 and heals integrity by 0.01, all clamped to 0–1. Walking costs another 0.01 energy, and standing still restores 0.03.
-5. `AgentHarmSystem`: lowers the integrity of agents inside a danger.
-6. `AgentInteroceptionSystem`: turns hunger, energy and integrity into signals with Gaussian noise from the agent’s random stream.
-7. `AgentReflexSystem`: releases stored energy while the energy signal is below its set point.
-8. `AgentPerceptionSystem`: lists the nearest agents, food and dangers in view, at noisy positions.
-9. `AgentWorldBeliefSystem`: predicts and corrects beliefs about where things are, and remembers how much food each place holds.
-10. `AgentBodyBeliefSystem`: predicts the body, corrects the prediction with the signals, and infers whether an injury is going on.
-11. `AgentAffectSystem`: computes valence and arousal from the beliefs, and updates mood.
-12. `AgentModulationSystem`: turns emotion and mood into a speed of learning, a choice precision and a value of information.
-13. `AgentMemorySystem`: remembers events that felt strongly good or bad, and where they happened.
-14. `AgentActionSystem`: lets each agent choose what to do every 15 steps, follow its choice in between, and shift its energy set point.
-15. `AgentMovementSystem`: moves the agent by speed × time step, keeps it inside the world, and turns its forward (+Z) side to face its direction. Turns are instant: they take one fixed step.
-16. `AgentEatingSystem`: moves food into the bodies of agents that eat within reach. Agents at the same item share it equally.
+3. `AgentFeaturesSystem` (runs after spawning): gives every agent the models chosen in `AgentFeatures`. Without that singleton, agents keep their own.
+4. `SpatialIndexSystem`: sorts agents, food and dangers into grid cells, so that nearby ones are found quickly.
+5. `AgentMetabolismSystem`: per second, raises hunger by 0.02, lowers energy by 0.01 and heals integrity by 0.01, all clamped to 0–1. Walking costs another 0.01 energy, and standing still restores 0.03. These are the rates of a typical body; each agent can have its own.
+6. `AgentHarmSystem`: lowers the integrity of agents inside a danger.
+7. `AgentInteroceptionSystem`: turns hunger, energy and integrity into signals with Gaussian noise from the agent’s random stream.
+8. `AgentReflexSystem`: releases stored energy while the energy signal is below its set point.
+9. `AgentPerceptionSystem`: lists the nearest agents, food and dangers in view, at noisy positions.
+10. `AgentWorldBeliefSystem`: predicts and corrects beliefs about where things are, and remembers how much food each place holds.
+11. `AgentBodyBeliefSystem`: predicts the body, corrects the prediction with the signals, and infers whether an injury is going on.
+12. `AgentAffectSystem`: computes valence and arousal from the beliefs, and updates mood.
+13. `AgentModulationSystem`: turns emotion and mood into a speed of learning, a choice precision and a value of information.
+14. `AgentMemorySystem`: remembers events that felt strongly good or bad, and where they happened.
+15. `AgentLearningSystem`: trains the networks of agents that use learned models.
+16. `AgentActionSystem`: lets each agent choose what to do every 15 steps, follow its choice in between, and shift its energy set point.
+17. `AgentMovementSystem`: moves the agent by speed × time step, keeps it inside the world, and turns its forward (+Z) side to face its direction. Turns are instant: they take one fixed step.
+18. `AgentEatingSystem`: moves food into the bodies of agents that eat within reach. Agents at the same item share it equally.
 
-Most rules are static functions, which the tests call directly. Perception, world beliefs and choice run as parallel jobs, and their results don’t depend on the order of the work. Choice, movement and eating run last, so that they use the current step’s beliefs. Steps 6–14 wait for a `SimulationConfig`, because the random streams are unseeded without one.
+Most rules are static functions, which the tests call directly. Perception, world beliefs and choice run as parallel jobs, and their results don’t depend on the order of the work. Choice, movement and eating run last, so that they use the current step’s beliefs. Steps 7–16 wait for a `SimulationConfig`, because the random streams are unseeded without one.
 
 ## Time and determinism
 
@@ -398,9 +418,45 @@ Things getting worse suggests that beliefs are out of date, so the agent learns 
 
 Results vary a lot between worlds, so the order of the two middle rows means little.
 
+### Built in Milestone 6
+
+**Networks.** Each agent has three small neural networks with one hidden layer of 6 to 8 units. All learn while the agent lives, one gradient step at a time, and emotion sets the speed through the speed of learning *λ*:
+
+```math
+\Delta W = -\eta\,\lambda\,\nabla_W\,\tfrac{1}{2}\,\lVert \text{error} \rVert^2
+```
+
+| Network | Predicts | Error it learns from |
+| --- | --- | --- |
+| Body | Change of hunger and energy per second, from activity, hunger and energy shortfall | Body signal minus predicted signal, every step |
+| World | Food items in a map cell, from its position | Food found minus food expected, for cells in view and some remembered ones |
+| Habits | Value of each kind of action, from the believed body and the closeness of food | Reward plus the value of what follows, minus the value expected |
+
+**Swapping models.** `BodyModel`, `WorldModel` and `HabitModel` answer for either kind of model, so the rest of the mind doesn’t know which is in use. The `Features` object of each scene has a switch for each. In `MainWorld` all are fixed, and agents behave as in Milestone 5. In `LearningWorld` all are learned.
+
+**Reflexes and planning.** The body network first learned that energy comes back by itself, because a reflex releases it from a store. Plans that counted on this rested too little. The network now sees how far energy is below its set point, so it can tell the reflex from the activity, and plans leave the reflex out.
+
+**Habits.** The reward is the fall in believed imbalance *D* during an action, times 10. What follows counts for about 20 seconds. Habit values act as the prior *E* of the choice, beside the preference for going on.
+
+**What a newborn knows.** Nothing about its body. About the world it expects as much food everywhere as the fixed model does.
+
+**Effect.** In the scenario, bodies grow hungry 1.5 times as fast as the fixed model expects, walking costs 3 times as much and rest restores twice as much. Average imbalance of the true bodies over the last 5 of 10 minutes, for 50 agents in two worlds that were not used for tuning:
+
+| Learned models | Average imbalance |
+| --- | --- |
+| None | 0.044 |
+| Habits only | 0.036 |
+| World only | 0.029 |
+| Body only | 0.010 |
+| All three | 0.009 |
+
+With typical bodies, learning lowers it from 0.046 to 0.021. With food only in the north of the world, it falls from 0.42 to 0.37, but agents are hungry as often as before.
+
+A step with 1,000 agents in `MainWorld` takes 1.1 ms with learned models and 0.7 ms with fixed ones.
+
 ## Testing and tooling
 
-All 135 EditMode tests and 8 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+All 152 EditMode tests and 17 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
 
 | Test fixture | Tests | What it covers |
 | --- | --- | --- |
@@ -421,21 +477,24 @@ All 135 EditMode tests and 8 PlayMode tests pass in Unity 6000.7.1f1. The EditMo
 | `AffectiveDynamicsTests` | 7 | Mood that forms slowly and follows circumstances, modulation, mood that changes behaviour only through modulation, faster learning when things get worse |
 | `MemoryTests` | 9 | Memory of food by place, events stored where they happened, merging, forgetting and replacing them, avoiding bad places and returning to good ones |
 | `MemoryUseTests` | 1 | Steps leave no temporary memory behind |
+| `LearningTests` | 11 | Learning along the gradient, learning an unusual body and where food is, habits that follow reward and steer choice, speed set by emotion, fixed models that never learn, learned models that beat fixed ones, exact repeats |
+| `AgentFeaturesTests` | 6 | Models that reach every agent and follow changes, agents that keep their own without the singleton, affect modulation and event memory on and off |
 
 Tests of systems create their own `World`, add only the systems under test, and set the time step by hand, so they never depend on the Editor’s world or frame rate.
 
-The PlayMode tests live in the `AgentWorld.Tests.PlayMode` assembly, in one fixture, `MainWorldTests`. Each test loads the real `MainWorld` scene, waits for the baked agents to stream in, and unloads the scene afterwards.
+The PlayMode tests live in the `AgentWorld.Tests.PlayMode` assembly. `MainWorldTests` holds 8 tests. `LearningWorldTests` runs the same 8 in `LearningWorld` and adds `EveryAgentLearns`. Each test loads the real scene, waits for the baked agents to stream in, and unloads the scene afterwards.
 
 | PlayMode test | What it checks |
 | --- | --- |
-| `MainWorld_LoadsWithoutErrors` | The scene loads and runs for 10 frames with no errors logged |
+| `Scene_LoadsWithoutErrors` | The scene loads and runs for 10 frames with no errors logged |
 | `Spawner_CreatesItsPopulationWithUniqueIds` | The scene’s spawner creates every agent in its id range, and no two agents share an id |
 | `ResourceSpawner_CreatesFoodWithUniqueIds` | The scene’s spawner creates its food with unique ids and an amount above zero |
 | `Agents_AreSeededFromConfig` | Every agent’s random stream started from the config seed and its id |
-| `Agents_MoveAndMetabolizeOverFixedSteps` | After at least 5 fixed steps, an agent has moved within bounds, its hunger is up and its energy, including the store, is down |
+| `Agents_MoveAndMetabolizeOverFixedSteps` | After at least 5 fixed steps of walking, an agent is within bounds, its hunger is up and its energy, including the store, is down |
 | `SeededRun_RepeatsExactly` | Two 1,000-step runs of the scene with the same seed end in exactly the same state, and a run with another seed doesn’t |
 | `Agents_AreDrawnMovingEvenly` | Over 30 frames, an agent’s drawn position moves by exactly its speed × frame time, while its simulated position moves in steps |
 | `Agents_BelieveInDangersThatExist` | Dangers spawn with unique ids, and every danger an agent believes in is close to a real one |
+| `EveryAgentLearns` | In LearningWorld only: after 400 steps, every agent uses learned models and its weights have changed |
 
 The seeding test relies on every agent drawing the same number of random numbers per step, so it must change once behaviour makes that differ.
 
@@ -461,15 +520,15 @@ Agents now live from what they find in their world; the limits below are known a
 ### Limitations
 
 - **Simple bodies.** Metabolism uses fixed linear rates, and a body at its limits has no further effect: agents don’t die, slow down or weaken.
-- **Agents know the rules.** Their predictions use the true rates of hunger, energy use, eating and regrowth, and roughly the true density of food. Milestone 6 replaces these with learned models.
+- **Agents know some of the rules.** They are given the rates of eating, regrowth, healing and harm. Only metabolism and the density of food can be learned, and agents use fixed models for those unless told otherwise.
 - **Agents pass through each other.** Nothing keeps them apart, so groups at food overlap.
 - **Affect shapes only part of the mind.** Attention and the reflex don’t respond to it, and its equations are fixed, not learned.
 - **Presentation only smooths motion.** Agents look the same whatever their body state or emotion, and an agent that jumps to a new place would be drawn sliding there for one step.
-- **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data.
+- **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data. It always runs `MainWorld`, the first scene in the build.
 - **Uniform population.** Every spawned agent has the prefab’s speed, body and senses. Agents differ only in where they start and in their random streams.
 - **Id collisions are possible.** `AgentId` is a 32-bit hash for authored agents, so one could in rare cases match another agent’s id and share its random stream. Nothing checks that spawner id ranges don’t overlap.
 - **Determinism is single-machine.** Results are not verified across machines, operating systems or CPU architectures.
-- **Thin PlayMode coverage.** Eight tests cover scene loading, spawning, seeding, basic behaviour, danger beliefs, exact repeats and drawn positions. None checks the rendered image.
+- **Thin PlayMode coverage.** The tests cover scene loading, spawning, seeding, basic behaviour, danger beliefs, learning, exact repeats and drawn positions. None checks the rendered image.
 
 ### Open questions
 
@@ -480,7 +539,7 @@ Agents now live from what they find in their world; the limits below are known a
 
 ## Future developments: milestones
 
-Milestones 0 to 5 are done. Three further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
+Milestones 0 to 5 are done, and Milestone 6 is built but not merged. Two further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
 
 **Seven milestones build from body and emotion to social life.** The order is proposed, and no dates are set.
 
@@ -492,7 +551,7 @@ Milestones 0 to 5 are done. Three further milestones are proposed. They follow a
 | M3 · Perception and world beliefs | Done · PR #12 | Agents sense nearby agents, food and dangers, and hold beliefs about them | Perception and world beliefs are tested and deterministic |
 | M4 · Action by active inference | Done · PR #14 | Agents eat, rest, explore or flee by predicting the effects on body and world | Agents keep their bodies in range and act before a need becomes urgent |
 | M5 · Affective dynamics and memory | Done · PR #17 | Fast emotions and slow moods that tune learning and exploration; memory of places and events | Changing the affective state changes behaviour in a controlled test |
-| M6 · Learning | Next | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
+| M6 · Learning | Built · not merged | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
 | M7 · Emergence experiments | Proposed | Record internal states, look for emotion-like patterns, and intervene on them | A repeatable experiment shows whether such states emerge |
 | M8 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
 
@@ -540,10 +599,10 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 
 ### M6 · Learning
 
-- [ ] Neural models of the body and the world, trained by prediction error
-- [ ] Action learning from homeostatic reward
-- [ ] Interface that lets fixed and learned models be swapped
-- [ ] Scenario for comparing learned and fixed behaviour
+- [x] Neural models of the body and the world, trained by prediction error
+- [x] Action learning from homeostatic reward
+- [x] Interface that lets fixed and learned models be swapped
+- [x] Scenario for comparing learned and fixed behaviour
 
 ### M7 · Emergence experiments
 

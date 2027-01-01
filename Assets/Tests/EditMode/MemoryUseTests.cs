@@ -25,6 +25,7 @@ namespace AgentWorld.Tests
             {
                 var agent = AgentTestWorld.AddAgent(em, id, rng.NextFloat2(-40f, 40f));
                 em.SetComponentData(agent, new AgentMovement { Speed = 1f });
+                em.SetComponentData(agent, LearningScenario.Learned);
             }
             int step = AgentTestWorld.Run(world, 60);
 
