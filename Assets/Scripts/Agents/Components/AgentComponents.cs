@@ -80,12 +80,16 @@ namespace AgentWorld
         public float LearningGain;     // speed of learning, 1 is normal
         public float ChoicePrecision;  // how strongly better options are preferred
         public float InformationValue; // imbalance worth accepting per map cell learned
+        public float3 Attention;       // precision given to each PerceptKind, 1 is normal; the sum stays the same
+        public float ReflexGain;       // strength of the body's reflexes, 1 is normal
 
         public static AgentModulation Neutral => new AgentModulation
         {
             LearningGain = 1f,
             ChoicePrecision = AgentActionSystem.ChoicePrecision,
-            InformationValue = ActionModel.InformationValue
+            InformationValue = ActionModel.InformationValue,
+            Attention = 1f,
+            ReflexGain = 1f
         };
     }
 

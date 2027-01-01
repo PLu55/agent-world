@@ -93,6 +93,7 @@ namespace AgentWorld
                 Add(ref hash, math.asuint(new float4(current[i].Peak, current[i].Arousal, moods[i].Valence, moods[i].Arousal)));
                 Add(ref hash, math.asuint(new float3(modulations[i].LearningGain, modulations[i].ChoicePrecision,
                     modulations[i].InformationValue).xyzz));
+                Add(ref hash, math.asuint(new float4(modulations[i].Attention, modulations[i].ReflexGain)));
                 Add(ref hash, math.asuint(new float4(metabolisms[i].HungerRate, metabolisms[i].EnergyDecay,
                     metabolisms[i].WalkingCost, metabolisms[i].RestRecovery)));
                 Add(ref hash, new uint4((uint)models[i].Body, (uint)models[i].World, (uint)models[i].Habits, learners[i].Steps));

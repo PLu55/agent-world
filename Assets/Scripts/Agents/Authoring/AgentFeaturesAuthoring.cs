@@ -15,7 +15,7 @@ namespace AgentWorld
         public bool LearnHabits = false;
 
         [Header("Affect and memory")]
-        [Tooltip("Let emotion and mood tune learning, decisiveness and curiosity. Off: affect is felt but changes nothing.")]
+        [Tooltip("Let emotion and mood tune learning, decisiveness, curiosity, attention and reflexes. Off: affect is felt but changes nothing.")]
         public bool AffectModulation = true;
         [Tooltip("Remember strongly good or bad events and let them colour places. Off: nothing is remembered.")]
         public bool EventMemory = true;

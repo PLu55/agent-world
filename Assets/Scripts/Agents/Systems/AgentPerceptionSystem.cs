@@ -31,6 +31,14 @@ namespace AgentWorld
             new PerceiveJob { Cells = SystemAPI.GetSingleton<SpatialIndex>().Cells }.ScheduleParallel();
         }
 
+        // How many things of each kind can be perceived at once.
+        public static int3 Limits(in AgentPerception senses, float3 attention)
+        {
+            if (senses.AttentionPerKind <= 0)
+                return 0;
+            return math.clamp((int3)math.round(senses.AttentionPerKind * attention), 1, MaxPerKind);
+        }
+
         struct Candidate
         {
             public SpatialEntry Entry;
@@ -50,19 +58,19 @@ namespace AgentWorld
             [ReadOnly] public NativeParallelMultiHashMap<int2, SpatialEntry> Cells;
 
             void Execute(ref AgentRandom rng, ref DynamicBuffer<AgentPercept> percepts,
-                in AgentPerception senses, in AgentId self, in LocalTransform transform)
+                in AgentPerception senses, in AgentModulation modulation, in AgentId self, in LocalTransform transform)
             {
                 percepts.Clear();
                 // One draw per step, however much is perceived.
                 uint noiseSeed = rng.Value.NextUInt();
-                int limit = math.min(senses.AttentionPerKind, MaxPerKind);
-                if (limit <= 0)
+                int3 limits = Limits(senses, modulation.Attention);
+                if (math.all(limits <= 0))
                     return;
 
                 float2 position = transform.Position.xz;
                 float2 forward = math.normalizesafe(transform.Forward().xz);
                 float rangeSq = senses.Range * senses.Range;
-                var nearest = new NativeArray<Candidate>(KindCount * limit, Allocator.Temp);
+                var nearest = new NativeArray<Candidate>(KindCount * MaxPerKind, Allocator.Temp);
                 int3 counts = 0;
 
                 int2 min = SpatialIndex.CellOf(position - senses.Range);
@@ -82,7 +90,7 @@ namespace AgentWorld
 
                         int kind = (int)entry.Kind;
                         int count = counts[kind];
-                        Insert(nearest.GetSubArray(kind * limit, limit), ref count,
+                        Insert(nearest.GetSubArray(kind * MaxPerKind, limits[kind]), ref count,
                             new Candidate { Entry = entry, DistanceSq = distanceSq });
                         counts[kind] = count;
                     }
@@ -91,10 +99,11 @@ namespace AgentWorld
                 for (int kind = 0; kind < KindCount; kind++)
                 for (int i = 0; i < counts[kind]; i++)
                 {
-                    var seen = nearest[kind * limit + i];
+                    var seen = nearest[kind * MaxPerKind + i];
                     // Noise depends on what is perceived, not on when it is processed.
                     var noise = SimulationRandom.Create(noiseSeed, math.hash(new uint2(seen.Entry.Id, (uint)kind)));
-                    float sd = math.max(MinPositionSd, senses.PositionNoise * math.sqrt(seen.DistanceSq));
+                    float sd = math.max(MinPositionSd, senses.PositionNoise * math.sqrt(seen.DistanceSq))
+                        / math.sqrt(modulation.Attention[kind]); // attention is precision
                     percepts.Add(new AgentPercept
                     {
                         Id = seen.Entry.Id,

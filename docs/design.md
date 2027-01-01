@@ -6,7 +6,7 @@ Dec 30, 2026 · PLux
 
 ## Overview
 
-Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 1,300 food items and 180 dangers, running on a fixed time step with seeded randomness, covered by 152 EditMode tests and 17 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
+Agent World’s simulation core is in place: a spawned population of 1,000 agents with a hidden body, beliefs about it, emotion and movement, in a world with 1,300 food items and 180 dangers, running on a fixed time step with seeded randomness, covered by 156 EditMode tests and 17 PlayMode tests. The project is an experimental Unity framework for simulating autonomous agents with perception, emotions, memory, learning, decision-making and social interaction. It is a simulation framework, not a conventional game.
 
 The cognitive model follows Anil Seth and Karl Friston’s theory of active interoceptive inference: emotions come from an agent’s predictions and interpretations of its own body. The body, its signals, beliefs about it, emotion, perception, beliefs about the world, action, mood and memory are built. Small neural networks can replace the fixed models of body and world, and learn habits.
 
@@ -64,7 +64,7 @@ Code is split into five runtime assemblies and two test assemblies with one-way 
 
 ```mermaid
 flowchart TD
-    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 152 EditMode tests<br/>Calls Step functions, runs test worlds"]
+    EditMode["<b>AgentWorld.Tests.EditMode</b><br/>Editor only: 156 EditMode tests<br/>Calls Step functions, runs test worlds"]
     PlayMode["<b>AgentWorld.Tests.PlayMode</b><br/>17 PlayMode tests in the two real scenes<br/>Loading, spawning, behaviour, exact repeats"]
     Agents["<b>AgentWorld.Agents</b><br/>Components: action, body, beliefs, emotion<br/>AgentId and AgentRandom<br/>Agent and spawner authoring, with bakers<br/>Systems: body, perception, beliefs, action"]
     Environment["<b>AgentWorld.Environment</b><br/>Food and dangers, with authoring<br/>Systems: spawning and food regrowth"]
@@ -119,7 +119,7 @@ Each sub-scene has a `Features` object that holds the scene’s feature switches
 | `LearnBody` | Learns what each activity does to the body | Fixed model | Off | On |
 | `LearnWorld` | Learns where food is | Fixed model | Off | On |
 | `LearnHabits` | Forms habits | No habits | Off | On |
-| `AffectModulation` | Emotion and mood tune learning and choice | Affect is felt but changes nothing | On | On |
+| `AffectModulation` | Emotion and mood tune learning, choice, attention and reflexes | Affect is felt but changes nothing | On | On |
 | `EventMemory` | Remembers strong events and where they happened | Nothing is remembered, and memories are cleared | On | On |
 
 Ambient light in `MainWorld.unity` uses fixed gradient colours, so it needs no lighting bake. It keeps the shaded sides of agents bright enough to see their eyes.
@@ -152,7 +152,7 @@ An agent is one entity carrying seventeen agent components and five buffers plus
 | `AgentInjuryBelief` | `Probability` of an injury going on, `Source` (danger blamed), one integrity estimate per explanation | Baker; `AgentBodyBeliefSystem` |
 | `AgentEmotion` | `Valence` (−1 to 1), `Arousal` (0–1), `SmoothedImbalance` | `AgentAffectSystem` |
 | `AgentMood` | Slow valence (−1 to 1) and arousal (0–1) | Baker; `AgentAffectSystem` |
-| `AgentModulation` | Speed of learning, choice precision and value of information, as set by affect | Baker; `AgentModulationSystem` |
+| `AgentModulation` | Speed of learning, choice precision, value of information, attention to each kind of thing and strength of reflexes, as set by affect | Baker; `AgentModulationSystem` |
 | `AgentCurrentEvent` | The strong feeling going on now, if any: its direction, start, place and peak | `AgentMemorySystem` |
 | `AgentEvent` (buffer) | Up to 16 remembered events: place, time, relief and strength | `AgentMemorySystem` |
 | `AgentMetabolism` | True rates of hunger, energy decay, walking cost and recovery; hidden from the mind | Baker only |
@@ -201,12 +201,12 @@ Resources are updated before agents, in `EnvironmentSystemGroup`: `ResourceSpawn
 5. `AgentMetabolismSystem`: per second, raises hunger by 0.02, lowers energy by 0.01 and heals integrity by 0.01, all clamped to 0–1. Walking costs another 0.01 energy, and standing still restores 0.03. These are the rates of a typical body; each agent can have its own.
 6. `AgentHarmSystem`: lowers the integrity of agents inside a danger.
 7. `AgentInteroceptionSystem`: turns hunger, energy and integrity into signals with Gaussian noise from the agent’s random stream.
-8. `AgentReflexSystem`: releases stored energy while the energy signal is below its set point.
-9. `AgentPerceptionSystem`: lists the nearest agents, food and dangers in view, at noisy positions.
+8. `AgentReflexSystem`: releases stored energy while the energy signal is below its set point, faster when arousal is high.
+9. `AgentPerceptionSystem`: lists the nearest agents, food and dangers in view, at noisy positions. Attention decides how many of each, and how precisely.
 10. `AgentWorldBeliefSystem`: predicts and corrects beliefs about where things are, and remembers how much food each place holds.
 11. `AgentBodyBeliefSystem`: predicts the body, corrects the prediction with the signals, and infers whether an injury is going on.
 12. `AgentAffectSystem`: computes valence and arousal from the beliefs, and updates mood.
-13. `AgentModulationSystem`: turns emotion and mood into a speed of learning, a choice precision and a value of information.
+13. `AgentModulationSystem`: turns emotion and mood into a speed of learning, a choice precision, a value of information, attention and a strength of reflexes. Perception and the reflex use them from the next step.
 14. `AgentMemorySystem`: remembers events that felt strongly good or bad, and where they happened.
 15. `AgentLearningSystem`: trains the networks of agents that use learned models.
 16. `AgentActionSystem`: lets each agent choose what to do every 15 steps, follow its choice in between, and shift its energy set point.
@@ -255,7 +255,7 @@ With the Editor open, `unity command build run --target StandaloneLinux64 --outp
 
 ## Cognitive model: active interoceptive inference
 
-All eight steps of the loop below are built, and so are beliefs about the world and memory. Modulation covers learning, choice and curiosity; attention and the reflex don’t respond to affect yet. An agent never reads its true body state. It senses noisy signals from its body, predicts them, and acts to keep its body near the states it expects. Emotion is what this process looks like from the inside, so no emotion is programmed by name.
+All eight steps of the loop below are built, and so are beliefs about the world and memory. Modulation covers learning, choice, curiosity, attention and the reflex. An agent never reads its true body state. It senses noisy signals from its body, predicts them, and acts to keep its body near the states it expects. Emotion is what this process looks like from the inside, so no emotion is programmed by name.
 
 The theory comes from [Seth and Friston (2016)](https://doi.org/10.1098/rstb.2016.0007). It is a framework, and the paper itself says direct evidence for it is still lacking. It gives no equations for emotion, so the ones below are this project’s simplification.
 
@@ -395,7 +395,7 @@ In a 15-minute run of `MainWorld`, average hunger was about 0.1. About 0.1% of a
 
 Here *D̄(a)* is the average imbalance the agent expects from the action it chose.
 
-**Modulation.** Affect reaches the rest of the mind only through three values. Emotion sets the speed of learning *λ*, which has to change quickly. Mood sets the choice precision *γ* and the value of information *β*:
+**Modulation.** Affect reaches the rest of the mind only through a few values. The first three came with this milestone. Emotion sets the speed of learning *λ*, which has to change quickly. Mood sets the choice precision *γ* and the value of information *β*:
 
 ```math
 \lambda = e^{\max(0,\,-\text{valence})}, \qquad \gamma = 1000\,e^{2V}, \qquad \beta = 0.004\,e^{-3(A - 0.35)}
@@ -417,6 +417,22 @@ Things getting worse suggests that beliefs are out of date, so the agent learns 
 | Neither | 2.7% | 2.9% |
 
 Results vary a lot between worlds, so the order of the two middle rows means little.
+
+**Attention and reflexes.** These were added after Milestone 6, and the tables for Milestones 5 and 6 were measured before that. Attention is precision, and there is a fixed amount of it. Arousal moves it to the kind of thing that bears on the body’s largest gap: food for hunger, dangers for lost integrity. With *n* as the weighted squared gap of each body variable, kind *k* gets:
+
+```math
+a_k = \frac{3\,e^{1.5\,\text{arousal}\,r_k}}{\sum_j e^{1.5\,\text{arousal}\,r_j}}, \qquad r_{\text{food}} = \frac{n_{\text{hunger}}}{\sum_i n_i + 0.1}, \quad r_{\text{danger}} = \frac{n_{\text{integrity}}}{\sum_i n_i + 0.1}, \quad r_{\text{agent}} = 0
+```
+
+A typical agent can perceive 4 × *a* things of a kind at once (at least 1 and at most 8), and the variance of their positions is divided by *a*. Low energy has nothing to look for, so it leaves attention spread out. Things that lose attention are not taken to be gone.
+
+Arousal also sets the strength *g* of the energy reflex. Under demand the body draws on its store at once; in calm, planned rest takes over:
+
+```math
+g = e^{2\,(\text{arousal} - 0.35)}
+```
+
+In the controlled test, tired agents with high arousal rest 24% of the time and have 0.15 left in their store after 5 seconds. Calm ones rest 55% and have 0.37 left. With modulation off, arousal changes neither. Across three worlds of 50 agents and 10 minutes each, these two effects made no measurable difference to how well agents keep their bodies in range.
 
 ### Built in Milestone 6
 
@@ -456,7 +472,7 @@ A step with 1,000 agents in `MainWorld` takes 1.1 ms with learned models and 0.7
 
 ## Testing and tooling
 
-All 152 EditMode tests and 17 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
+All 156 EditMode tests and 17 PlayMode tests pass in Unity 6000.7.1f1. The EditMode tests live in the `AgentWorld.Tests.EditMode` assembly, which builds only in the Editor and only when tests are included.
 
 | Test fixture | Tests | What it covers |
 | --- | --- | --- |
@@ -474,7 +490,7 @@ All 152 EditMode tests and 17 PlayMode tests pass in Unity 6000.7.1f1. The EditM
 | `PerceptionTests` | 12 | Range, field of view and attention, agreement with checking everything, independence of creation order, position noise, world beliefs that sharpen, fade, get replaced and are dropped when a thing is gone, knowledge of places |
 | `InjuryTests` | 8 | Harm and healing, blaming a visible danger, inferring an unseen one, no false alarms from noise, faster detection when the danger is seen |
 | `DangerSpawnSystemTests` | 1 | Count, unique ids, spawn area, spawning once |
-| `AffectiveDynamicsTests` | 7 | Mood that forms slowly and follows circumstances, modulation, mood that changes behaviour only through modulation, faster learning when things get worse |
+| `AffectiveDynamicsTests` | 11 | Mood that forms slowly and follows circumstances, modulation, mood that changes behaviour only through modulation, faster learning when things get worse, attention that follows the body’s needs, arousal that shifts rest to reflex |
 | `MemoryTests` | 9 | Memory of food by place, events stored where they happened, merging, forgetting and replacing them, avoiding bad places and returning to good ones |
 | `MemoryUseTests` | 1 | Steps leave no temporary memory behind |
 | `LearningTests` | 11 | Learning along the gradient, learning an unusual body and where food is, habits that follow reward and steer choice, speed set by emotion, fixed models that never learn, learned models that beat fixed ones, exact repeats |
@@ -522,7 +538,7 @@ Agents now live from what they find in their world; the limits below are known a
 - **Simple bodies.** Metabolism uses fixed linear rates, and a body at its limits has no further effect: agents don’t die, slow down or weaken.
 - **Agents know some of the rules.** They are given the rates of eating, regrowth, healing and harm. Only metabolism and the density of food can be learned, and agents use fixed models for those unless told otherwise.
 - **Agents pass through each other.** Nothing keeps them apart, so groups at food overlap.
-- **Affect shapes only part of the mind.** Attention and the reflex don’t respond to it, and its equations are fixed, not learned.
+- **Affect shapes only part of the mind.** It reaches the other systems only through the modulation values, and its equations are fixed, not learned. Its effects on attention and the reflex have not been shown to help agents.
 - **Presentation only smooths motion.** Agents look the same whatever their body state or emotion, and an agent that jumps to a new place would be drawn sliding there for one step.
 - **Headless runs need a player build.** The Editor has no headless entry point, and a run reports only a checksum, not the agents’ data. It always runs `MainWorld`, the first scene in the build.
 - **Uniform population.** Every spawned agent has the prefab’s speed, body and senses. Agents differ only in where they start and in their random streams.
@@ -539,7 +555,7 @@ Agents now live from what they find in their world; the limits below are known a
 
 ## Future developments: milestones
 
-Milestones 0 to 5 are done, and Milestone 6 is built but not merged. Two further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
+Milestones 0 to 6 are done. Two further milestones are proposed. They follow active interoceptive inference, so the body and emotion come before decisions. The order and scope are a first draft, and no dates are set.
 
 **Seven milestones build from body and emotion to social life.** The order is proposed, and no dates are set.
 
@@ -551,7 +567,7 @@ Milestones 0 to 5 are done, and Milestone 6 is built but not merged. Two further
 | M3 · Perception and world beliefs | Done · PR #12 | Agents sense nearby agents, food and dangers, and hold beliefs about them | Perception and world beliefs are tested and deterministic |
 | M4 · Action by active inference | Done · PR #14 | Agents eat, rest, explore or flee by predicting the effects on body and world | Agents keep their bodies in range and act before a need becomes urgent |
 | M5 · Affective dynamics and memory | Done · PR #17 | Fast emotions and slow moods that tune learning and exploration; memory of places and events | Changing the affective state changes behaviour in a controlled test |
-| M6 · Learning | Built · not merged | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
+| M6 · Learning | Done · PR #19 | Neural models of body and world, trained by prediction error and homeostatic reward | A learned model beats the fixed model in a set scenario |
 | M7 · Emergence experiments | Proposed | Record internal states, look for emotion-like patterns, and intervene on them | A repeatable experiment shows whether such states emerge |
 | M8 · Social interaction | Proposed | Relationships between agents, signals, and social influence on emotion and choices | Relationships change through interactions, covered by tests |
 
@@ -595,7 +611,7 @@ Each milestone ends with tests for its new systems, a determinism check with a f
 - [x] Per-agent memory of places and events, stored in dynamic buffers
 - [x] Test that changes the affective state directly and measures the effect on behaviour
 - [ ] Left for later: affect as a small continuous-time recurrent network that can be trained
-- [ ] Left for later: affect that changes attention and the balance between reflex and action
+- [x] Affect that changes attention and the balance between reflex and action
 
 ### M6 · Learning
 

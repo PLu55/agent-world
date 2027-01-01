@@ -63,7 +63,7 @@ namespace AgentWorld
                 float2 position = transform.Position.xz;
                 LearnShares(beliefs, action, body.Mean.x > Appetite, position, modulation.LearningGain * DeltaTime, DeltaTime);
                 float2 forward = math.normalizesafe(transform.Forward().xz);
-                RemoveMissing(beliefs, percepts, senses, position, forward);
+                RemoveMissing(beliefs, percepts, senses, modulation.Attention, position, forward);
                 var model = new WorldModel { Kind = models.World, Weights = weights.AsNativeArray().Reinterpret<float>() };
                 See(places, model, beliefs, senses, position, forward, Time, modulation.LearningGain * DeltaTime);
             }
@@ -107,8 +107,10 @@ namespace AgentWorld
         // Forgets things that are not where they should be in plain view.
         // Perception never misses anything there, so one look is enough.
         public static void RemoveMissing(DynamicBuffer<AgentWorldBelief> beliefs,
-            in DynamicBuffer<AgentPercept> percepts, in AgentPerception senses, float2 position, float2 forward)
+            in DynamicBuffer<AgentPercept> percepts, in AgentPerception senses, float3 attention,
+            float2 position, float2 forward)
         {
+            int3 limits = AgentPerceptionSystem.Limits(senses, attention);
             for (int i = beliefs.Length - 1; i >= 0; i--)
             {
                 var belief = beliefs[i];
@@ -135,7 +137,7 @@ namespace AgentWorld
                     farthest = math.max(farthest,
                         math.distance(percept.Position, position) - 3f * math.sqrt(percept.Variance));
                 }
-                bool attended = sameKind < math.min(senses.AttentionPerKind, AgentPerceptionSystem.MaxPerKind)
+                bool attended = sameKind < limits[(int)belief.Kind]
                     || distance + slack < farthest;
                 if (!perceived && attended)
                     beliefs.RemoveAt(i);

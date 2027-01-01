@@ -150,6 +150,7 @@ namespace AgentWorld.Tests
         [Test]
         public void PositionNoise_GrowsWithDistance()
         {
+            AgentTestWorld.Disable<AgentModulationSystem>(m_World); // hunger would sharpen its sight of food
             var agent = AgentTestWorld.AddAgent(m_Em, 1u);
             AgentTestWorld.AddFood(m_Em, 1u, new float2(2f, 0f)); // expected error 0.1
             AgentTestWorld.AddFood(m_Em, 2u, new float2(8f, 0f)); // expected error 0.4

@@ -16,7 +16,7 @@ namespace AgentWorld
     {
         public float Range;
         public float CosHalfFieldOfView;
-        public int AttentionPerKind; // only the nearest of each kind are perceived
+        public int AttentionPerKind; // only the nearest of each kind are perceived; affect moves it between kinds
         public float PositionNoise;  // standard deviation per unit of distance
     }
 
